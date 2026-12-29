@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Obelisk-Etching Centrifuge</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="game-shell">
+    <canvas id="game-canvas" aria-label="Obelisk-Etching Centrifuge Game Canvas"></canvas>
+
+    <!-- Minimal HUD -->
+    <div id="hud" class="hud hidden">
+      <div class="hud-group">
+        <div class="hud-item">
+          <span class="hud-label">SCORE</span>
+          <span id="hud-score" class="hud-value">0</span>
+        </div>
+        <div class="hud-item">
+          <span class="hud-label">STREAK</span>
+          <span id="hud-streak" class="hud-value">x1</span>
+        </div>
+      </div>
+
+      <div class="hud-group hud-right">
+        <div class="hud-item">
+          <span class="hud-label">RPM</span>
+          <span id="hud-rpm" class="hud-value">0</span>
+        </div>
+        <div class="hud-item">
+          <span class="hud-label">INTEGRITY</span>
+          <div id="hud-integrity" class="integrity-pips" aria-label="Integrity"></div>
+        </div>
+        <button id="btn-pause" class="icon-btn" type="button" title="Pause (P)" aria-label="Pause">II</button>
+      </div>
+    </div>
+
+    <!-- Title Overlay -->
+    <div id="overlay-menu" class="overlay">
+      <div class="panel">
+        <div class="eyebrow">2D HTML5 CANVAS</div>
+        <h1>Obelisk-Etching<br />Centrifuge</h1>
+        <p class="subtitle">
+          Time your chisel pulse as each rotating glyph slot aligns beneath the etching stylus.
+        </p>
+        <div class="actions">
+          <button id="btn-start" class="primary-btn" type="button">Ignite Centrifuge</button>
+        </div>
+        <div class="controls-hint">
+          <span><kbd>Space</kbd> / Click / Tap to Etch</span>
+          <span><kbd>P</kbd> to Pause</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Pause Overlay -->
+    <div id="overlay-pause" class="overlay hidden">
+      <div class="panel panel-compact">
+        <h2>Paused</h2>
+        <div class="actions">
+          <button id="btn-resume" class="primary-btn" type="button">Resume</button>
+          <button id="btn-restart-pause" class="secondary-btn" type="button">Restart</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Game Over Overlay -->
+    <div id="overlay-gameover" class="overlay hidden">
+      <div class="panel panel-compact">
+        <div class="eyebrow">CENTRIFUGE HALTED</div>
+        <h2>Final Etching</h2>
+        <div class="stats-grid">
+          <div>
+            <span class="hud-label">SCORE</span>
+            <strong id="final-score">0</strong>
+          </div>
+          <div>
+            <span class="hud-label">BEST</span>
+            <strong id="final-best">0</strong>
+          </div>
+          <div>
+            <span class="hud-label">RUNES</span>
+            <strong id="final-runes">0</strong>
+          </div>
+        </div>
+        <div class="actions">
+          <button id="btn-restart" class="primary-btn" type="button">Run Again</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>

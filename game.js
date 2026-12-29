@@ -1,0 +1,965 @@
+/**
+ * Obelisk-Etching Centrifuge
+ * Core 2D HTML5 Canvas setup, responsive DPR scaling,
+ * fixed-clamped requestAnimationFrame game loop, and rendering system.
+ */
+(() => {
+  'use strict';
+
+  const TAU = Math.PI * 2;
+  const BEST_KEY = 'obelisk_centrifuge_best';
+
+  class ObeliskCentrifugeGame {
+    constructor(canvas) {
+      this.canvas = canvas;
+      this.ctx = canvas.getContext('2d');
+
+      // DOM refs
+      this.hudEl = document.getElementById('hud');
+      this.scoreEl = document.getElementById('hud-score');
+      this.streakEl = document.getElementById('hud-streak');
+      this.rpmEl = document.getElementById('hud-rpm');
+      this.integrityEl = document.getElementById('hud-integrity');
+      this.menuEl = document.getElementById('overlay-menu');
+      this.pauseEl = document.getElementById('overlay-pause');
+      this.gameoverEl = document.getElementById('overlay-gameover');
+      this.finalScoreEl = document.getElementById('final-score');
+      this.finalBestEl = document.getElementById('final-best');
+      this.finalRunesEl = document.getElementById('final-runes');
+
+      // Logical viewport metrics (CSS pixels)
+      this.width = window.innerWidth;
+      this.height = window.innerHeight;
+      this.dpr = 1;
+      this.centerX = this.width / 2;
+      this.centerY = this.height / 2;
+      this.baseRadius = 180;
+
+      // Game state
+      this.state = 'menu'; // 'menu' | 'playing' | 'paused' | 'gameover'
+      this.score = 0;
+      this.bestScore = this.loadBestScore();
+      this.streak = 0;
+      this.runesEtched = 0;
+      this.maxIntegrity = 4;
+      this.integrity = this.maxIntegrity;
+
+      // Centrifuge physics
+      this.angle = 0;
+      this.angularVelocity = 0.85; // rad/s
+      this.spinDir = 1;
+      this.targetSlotCount = 12;
+      this.slots = [];
+      this.stylusAngle = -Math.PI / 2; // Top position
+
+      // Juice & feedback
+      this.pulseTimer = 0;
+      this.shakeTime = 0;
+      this.shakeIntensity = 0;
+      this.particles = [];
+      this.floatingTexts = [];
+      this.ambientStars = [];
+
+      // Loop timing
+      this.lastTime = 0;
+      this.rafId = null;
+
+      this.initAmbientField();
+      this.buildSlots();
+      this.bindEvents();
+      this.resize();
+      this.syncHUD();
+      this.startLoop();
+    }
+
+    loadBestScore() {
+      try {
+        return Number(localStorage.getItem(BEST_KEY)) || 0;
+      } catch {
+        return 0;
+      }
+    }
+
+    saveBestScore(val) {
+      try {
+        localStorage.setItem(BEST_KEY, String(val));
+      } catch {
+        // Ignore storage restrictions
+      }
+    }
+
+    initAmbientField() {
+      this.ambientStars = [];
+      for (let i = 0; i < 48; i++) {
+        this.ambientStars.push({
+          nx: Math.random(),
+          ny: Math.random(),
+          r: 0.8 + Math.random() * 1.6,
+          alpha: 0.15 + Math.random() * 0.35,
+          phase: Math.random() * TAU
+        });
+      }
+    }
+
+    buildSlots() {
+      this.slots = [];
+      for (let i = 0; i < this.targetSlotCount; i++) {
+        this.slots.push({
+          index: i,
+          angleOffset: (i / this.targetSlotCount) * TAU,
+          etched: false,
+          glyphSeed: (i * 37) % 12,
+          flash: 0
+        });
+      }
+      // Mark one initial target slot clearly
+      this.selectNextTargets();
+    }
+
+    selectNextTargets() {
+      const remaining = this.slots.filter((s) => !s.etched);
+      if (remaining.length === 0) {
+        // Ring completed! Reset ring, reward bonus, escalate speed
+        this.score += 250 * Math.max(1, Math.min(5, Math.floor(this.streak / 3) + 1));
+        this.spawnFloatingText('RING COMPLETE!', this.centerX, this.centerY - this.baseRadius * 0.2, '#e4bc6a');
+        this.spinDir *= -1;
+        this.angularVelocity = Math.min(2.8, Math.abs(this.angularVelocity) + 0.18);
+        this.triggerShake(0.22, 6);
+        for (const s of this.slots) {
+          s.etched = false;
+          s.flash = 1;
+        }
+      }
+    }
+
+    bindEvents() {
+      window.addEventListener('resize', () => this.resize());
+
+      window.addEventListener('keydown', (e) => {
+        if (e.code === 'Space' || e.code === 'Enter') {
+          if (this.state === 'playing') {
+            e.preventDefault();
+            this.triggerEtch();
+          } else if (this.state === 'menu' && e.code === 'Enter') {
+            e.preventDefault();
+            this.startGame();
+          }
+        } else if (e.code === 'KeyP' || e.code === 'Escape') {
+          if (this.state === 'playing') this.pauseGame();
+          else if (this.state === 'paused') this.resumeGame();
+        }
+      });
+
+      this.canvas.addEventListener('pointerdown', (e) => {
+        if (this.state === 'playing' && e.button === 0) {
+          this.triggerEtch();
+        }
+      });
+
+      document.getElementById('btn-start').addEventListener('click', () => this.startGame());
+      document.getElementById('btn-pause').addEventListener('click', () => this.pauseGame());
+      document.getElementById('btn-resume').addEventListener('click', () => this.resumeGame());
+      document.getElementById('btn-restart-pause').addEventListener('click', () => this.startGame());
+      document.getElementById('btn-restart').addEventListener('click', () => this.startGame());
+    }
+
+    resize() {
+      const rect = this.canvas.getBoundingClientRect();
+      this.width = Math.max(1, rect.width || window.innerWidth);
+      this.height = Math.max(1, rect.height || window.innerHeight);
+      this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      this.canvas.width = Math.floor(this.width * this.dpr);
+      this.canvas.height = Math.floor(this.height * this.dpr);
+
+      this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+
+      this.centerX = this.width * 0.5;
+      this.centerY = this.height * 0.52;
+      this.baseRadius = Math.max(96, Math.min(this.width, this.height) * 0.31);
+    }
+
+    startGame() {
+      this.state = 'playing';
+      this.score = 0;
+      this.streak = 0;
+      this.runesEtched = 0;
+      this.integrity = this.maxIntegrity;
+      this.angle = 0;
+      this.spinDir = 1;
+      this.angularVelocity = 0.95;
+      this.particles = [];
+      this.floatingTexts = [];
+      this.pulseTimer = 0;
+      this.shakeTime = 0;
+
+      this.buildSlots();
+      this.updateOverlays();
+      this.syncHUD();
+    }
+
+    pauseGame() {
+      if (this.state !== 'playing') return;
+      this.state = 'paused';
+      this.updateOverlays();
+    }
+
+    resumeGame() {
+      if (this.state !== 'paused') return;
+      this.state = 'playing';
+      this.lastTime = performance.now();
+      this.updateOverlays();
+    }
+
+    endGame() {
+      this.state = 'gameover';
+      if (this.score > this.bestScore) {
+        this.bestScore = this.score;
+        this.saveBestScore(this.bestScore);
+      }
+      this.finalScoreEl.textContent = String(this.score);
+      this.finalBestEl.textContent = String(this.bestScore);
+      this.finalRunesEl.textContent = String(this.runesEtched);
+      this.updateOverlays();
+    }
+
+    updateOverlays() {
+      this.hudEl.classList.toggle('hidden', this.state === 'menu');
+      this.menuEl.classList.toggle('hidden', this.state !== 'menu');
+      this.pauseEl.classList.toggle('hidden', this.state !== 'paused');
+      this.gameoverEl.classList.toggle('hidden', this.state !== 'gameover');
+    }
+
+    syncHUD() {
+      this.scoreEl.textContent = String(this.score);
+      const mult = Math.max(1, Math.min(5, Math.floor(this.streak / 3) + 1));
+      this.streakEl.textContent = `x${mult}`;
+      const rpm = Math.round((Math.abs(this.angularVelocity) / TAU) * 60);
+      this.rpmEl.textContent = String(rpm);
+
+      this.integrityEl.innerHTML = '';
+      for (let i = 0; i < this.maxIntegrity; i++) {
+        const pip = document.createElement('span');
+        pip.className = 'pip' + (i >= this.integrity ? ' lost' : '');
+        this.integrityEl.appendChild(pip);
+      }
+    }
+
+    normalizeAngleDiff(a, b) {
+      let diff = (a - b) % TAU;
+      if (diff > Math.PI) diff -= TAU;
+      if (diff < -Math.PI) diff += TAU;
+      return Math.abs(diff);
+    }
+
+    triggerEtch() {
+      this.pulseTimer = 0.16;
+
+      // Find nearest slot to the stylus at top (-PI/2)
+      let bestSlot = null;
+      let bestDiff = Infinity;
+      for (const slot of this.slots) {
+        const worldAngle = this.angle + slot.angleOffset;
+        const diff = this.normalizeAngleDiff(worldAngle, this.stylusAngle);
+        if (diff < bestDiff) {
+          bestDiff = diff;
+          bestSlot = slot;
+        }
+      }
+
+      const hitThreshold = (TAU / this.targetSlotCount) * 0.34;
+      const sx = this.centerX + Math.cos(this.stylusAngle) * this.baseRadius;
+      const sy = this.centerY + Math.sin(this.stylusAngle) * this.baseRadius;
+
+      if (bestSlot && !bestSlot.etched && bestDiff <= hitThreshold) {
+        bestSlot.etched = true;
+        bestSlot.flash = 1;
+        this.streak += 1;
+        this.runesEtched += 1;
+        const isPerfect = bestDiff <= hitThreshold * 0.42;
+        const mult = Math.max(1, Math.min(5, Math.floor(this.streak / 3) + 1));
+        const pts = (isPerfect ? 120 : 75) * mult;
+        this.score += pts;
+
+        // Gently ramp up speed
+        this.angularVelocity = Math.min(2.9, this.angularVelocity + 0.035);
+
+        this.spawnSparks(sx, sy, isPerfect ? '#5ce1e6' : '#e4bc6a', isPerfect ? 18 : 11);
+        this.spawnFloatingText(
+          isPerfect ? `PERFECT +${pts}` : `+${pts}`,
+          sx,
+          sy - 24,
+          isPerfect ? '#5ce1e6' : '#e4bc6a'
+        );
+        this.triggerShake(0.09, isPerfect ? 4.5 : 2.5);
+        this.selectNextTargets();
+      } else {
+        // Missed or double-etched
+        this.streak = 0;
+        this.integrity = Math.max(0, this.integrity - 1);
+        this.spawnSparks(sx, sy, '#e85d5d', 14);
+        this.spawnFloatingText('MISS', sx, sy - 24, '#e85d5d');
+        this.triggerShake(0.18, 7);
+
+        if (this.integrity <= 0) {
+          this.syncHUD();
+          this.endGame();
+          return;
+        }
+      }
+
+      this.syncHUD();
+    }
+
+    spawnSparks(x, y, color, count) {
+      for (let i = 0; i < count; i++) {
+        const a = Math.random() * TAU;
+        const speed = 60 + Math.random() * 190;
+        this.particles.push({
+          x,
+          y,
+          vx: Math.cos(a) * speed,
+          vy: Math.sin(a) * speed,
+          life: 0.35 + Math.random() * 0.35,
+          maxLife: 0.7,
+          size: 1.8 + Math.random() * 2.6,
+          color
+        });
+      }
+    }
+
+    spawnFloatingText(text, x, y, color) {
+      this.floatingTexts.push({
+        text,
+        x,
+        y,
+        vy: -48,
+        life: 0.75,
+        maxLife: 0.75,
+        color
+      });
+    }
+
+    triggerShake(duration, intensity) {
+      this.shakeTime = Math.max(this.shakeTime, duration);
+      this.shakeIntensity = Math.max(this.shakeIntensity, intensity);
+    }
+
+    startLoop() {
+      this.lastTime = performance.now();
+      const tick = (now) => {
+        const rawDt = (now - this.lastTime) / 1000;
+        this.lastTime = now;
+        const dt = Math.min(rawDt, 0.05); // Clamp dt for tab switches
+
+        this.update(dt);
+        this.render(now * 0.001);
+
+        this.rafId = requestAnimationFrame(tick);
+      };
+      this.rafId = requestAnimationFrame(tick);
+    }
+
+    update(dt) {
+      if (this.state === 'paused') return;
+
+      // Menu idles slowly for a living background
+      const spinSpeed = this.state === 'playing' ? this.angularVelocity : 0.25;
+      this.angle = (this.angle + spinSpeed * this.spinDir * dt) % TAU;
+
+      if (this.pulseTimer > 0) this.pulseTimer = Math.max(0, this.pulseTimer - dt);
+      if (this.shakeTime > 0) {
+        this.shakeTime = Math.max(0, this.shakeTime - dt);
+        if (this.shakeTime === 0) this.shakeIntensity = 0;
+      }
+
+      for (const slot of this.slots) {
+        if (slot.flash > 0) slot.flash = Math.max(0, slot.flash - dt * 2.8);
+      }
+
+      // Update particles
+      for (let i = this.particles.length - 1; i >= 0; i--) {
+        const p = this.particles[i];
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.vx *= 0.94;
+        p.vy *= 0.94;
+        p.life -= dt;
+        if (p.life <= 0) this.particles.splice(i, 1);
+      }
+
+      // Update floating texts
+      for (let i = this.floatingTexts.length - 1; i >= 0; i--) {
+        const ft = this.floatingTexts[i];
+        ft.y += ft.vy * dt;
+        ft.life -= dt;
+        if (ft.life <= 0) this.floatingTexts.splice(i, 1);
+      }
+    }
+
+    render(timeSec) {
+      const ctx = this.ctx;
+      ctx.save();
+
+      // Clear background
+      ctx.clearRect(0, 0, this.width, this.height);
+
+      // Subtle screen shake
+      if (this.shakeTime > 0) {
+        const ox = (Math.random() - 0.5) * 2 * this.shakeIntensity;
+        const oy = (Math.random() - 0.5) * 2 * this.shakeIntensity;
+        ctx.translate(ox, oy);
+      }
+
+      this.drawDesertBackground(ctx, timeSec);
+      this.drawBackgroundDecorations(ctx, timeSec);
+      this.drawAncientObelisks(ctx, timeSec);
+      this.drawStonePlatforms(ctx);
+      this.drawCollectorRings(ctx, timeSec);
+      this.drawCentrifugeBase(ctx);
+      this.drawRotatingObeliskRing(ctx);
+      this.drawCoreObelisk(ctx, timeSec);
+      this.drawStylus(ctx);
+      this.drawAmbientField(ctx, timeSec);
+      this.drawParticles(ctx);
+      this.drawFloatingTexts(ctx);
+
+      ctx.restore();
+    }
+
+    drawAmbientField(ctx, timeSec) {
+      // Drifting golden desert dust motes
+      for (const star of this.ambientStars) {
+        const driftX = (star.nx * this.width + timeSec * (10 + star.r * 6)) % this.width;
+        const driftY = star.ny * this.height + Math.sin(timeSec * 0.9 + star.phase) * 8;
+        const twinkle = 0.5 + 0.5 * Math.sin(timeSec * 1.4 + star.phase);
+        ctx.fillStyle = `rgba(246, 214, 148, ${star.alpha * 0.85 * twinkle})`;
+        ctx.beginPath();
+        ctx.arc(driftX, driftY, star.r * 0.9, 0, TAU);
+        ctx.fill();
+      }
+    }
+
+    drawDesertBackground(ctx, timeSec) {
+      const w = this.width;
+      const h = this.height;
+      const horizonY = h * 0.34;
+
+      // Warm sunset desert sky
+      const sky = ctx.createLinearGradient(0, 0, 0, horizonY);
+      sky.addColorStop(0, '#1e1a24');
+      sky.addColorStop(0.55, '#4b3123');
+      sky.addColorStop(1, '#a96b3d');
+      ctx.fillStyle = sky;
+      ctx.fillRect(0, 0, w, horizonY + 4);
+
+      // Low desert sun halo
+      const sunX = w * 0.5;
+      const sunY = horizonY - h * 0.04;
+      const sunGlow = ctx.createRadialGradient(sunX, sunY, 8, sunX, sunY, Math.min(w, h) * 0.32);
+      sunGlow.addColorStop(0, 'rgba(255, 224, 150, 0.55)');
+      sunGlow.addColorStop(0.4, 'rgba(229, 154, 82, 0.22)');
+      sunGlow.addColorStop(1, 'rgba(229, 154, 82, 0)');
+      ctx.fillStyle = sunGlow;
+      ctx.fillRect(0, 0, w, horizonY + 40);
+
+      // Desert ground plane
+      const ground = ctx.createLinearGradient(0, horizonY, 0, h);
+      ground.addColorStop(0, '#9e6c40');
+      ground.addColorStop(0.32, '#7d5230');
+      ground.addColorStop(0.7, '#583721');
+      ground.addColorStop(1, '#2c1c12');
+      ctx.fillStyle = ground;
+      ctx.fillRect(0, horizonY, w, h - horizonY);
+
+      // Layered distant sand dunes
+      ctx.fillStyle = '#8b5d36';
+      ctx.beginPath();
+      ctx.moveTo(0, horizonY + 24);
+      ctx.quadraticCurveTo(w * 0.2, horizonY - 22, w * 0.42, horizonY + 12);
+      ctx.quadraticCurveTo(w * 0.68, horizonY + 34, w * 0.85, horizonY - 8);
+      ctx.lineTo(w, horizonY + 14);
+      ctx.lineTo(w, horizonY + 80);
+      ctx.lineTo(0, horizonY + 80);
+      ctx.closePath();
+      ctx.fill();
+
+      // Subtle wind-swept sand ripples
+      ctx.strokeStyle = 'rgba(240, 201, 130, 0.08)';
+      ctx.lineWidth = 1.5;
+      for (let i = 0; i < 6; i++) {
+        const y = horizonY + 46 + i * (h * 0.095);
+        const shift = Math.sin(timeSec * 0.2 + i) * 12;
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.bezierCurveTo(w * 0.3, y - 10 + shift * 0.3, w * 0.7, y + 12 - shift * 0.3, w, y - 4);
+        ctx.stroke();
+      }
+    }
+
+    drawBackgroundDecorations(ctx, timeSec) {
+      const w = this.width;
+      const horizonY = this.height * 0.34;
+
+      // Distant weathered pyramids / monolith silhouettes
+      const drawPyramid = (x, baseW, height, shadeLeft, shadeRight) => {
+        ctx.fillStyle = shadeLeft;
+        ctx.beginPath();
+        ctx.moveTo(x, horizonY - height);
+        ctx.lineTo(x - baseW * 0.5, horizonY + 6);
+        ctx.lineTo(x + baseW * 0.06, horizonY + 6);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = shadeRight;
+        ctx.beginPath();
+        ctx.moveTo(x, horizonY - height);
+        ctx.lineTo(x + baseW * 0.06, horizonY + 6);
+        ctx.lineTo(x + baseW * 0.5, horizonY + 6);
+        ctx.closePath();
+        ctx.fill();
+      };
+
+      drawPyramid(w * 0.16, 150, 74, '#6d472c', '#4f331f');
+      drawPyramid(w * 0.84, 180, 92, '#694329', '#472d1b');
+      drawPyramid(w * 0.29, 86, 42, '#7d5334', '#5c3c24');
+
+      // Sandstone court corner braziers with flickering fire
+      const brazierOffset = Math.min(w * 0.41, this.baseRadius * 1.95);
+      const brazierPositions = [
+        { x: this.centerX - brazierOffset, y: this.centerY - this.baseRadius * 0.55 },
+        { x: this.centerX + brazierOffset, y: this.centerY - this.baseRadius * 0.55 },
+        { x: this.centerX - brazierOffset * 0.92, y: this.centerY + this.baseRadius * 0.72 },
+        { x: this.centerX + brazierOffset * 0.92, y: this.centerY + this.baseRadius * 0.72 }
+      ];
+
+      for (let i = 0; i < brazierPositions.length; i++) {
+        const b = brazierPositions[i];
+        const flicker = 0.82 + 0.18 * Math.sin(timeSec * 8 + i * 2.1);
+
+        // Ground shadow
+        ctx.fillStyle = 'rgba(20, 11, 6, 0.42)';
+        ctx.beginPath();
+        ctx.ellipse(b.x, b.y + 18, 22, 8, 0, 0, TAU);
+        ctx.fill();
+
+        // Stone pedestal
+        ctx.fillStyle = '#8e623a';
+        ctx.strokeStyle = '#3a2414';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.roundRect(b.x - 13, b.y - 4, 26, 22, 3);
+        ctx.fill();
+        ctx.stroke();
+
+        // Bowl
+        ctx.fillStyle = '#5a3a22';
+        ctx.beginPath();
+        ctx.ellipse(b.x, b.y - 4, 15, 6, 0, 0, TAU);
+        ctx.fill();
+        ctx.stroke();
+
+        // Warm fire glow
+        const fireGlow = ctx.createRadialGradient(b.x, b.y - 12, 2, b.x, b.y - 10, 44 * flicker);
+        fireGlow.addColorStop(0, 'rgba(255, 200, 92, 0.55)');
+        fireGlow.addColorStop(1, 'rgba(255, 130, 40, 0)');
+        ctx.fillStyle = fireGlow;
+        ctx.beginPath();
+        ctx.arc(b.x, b.y - 10, 44 * flicker, 0, TAU);
+        ctx.fill();
+
+        // Flame core
+        ctx.fillStyle = '#ffb84d';
+        ctx.beginPath();
+        ctx.moveTo(b.x, b.y - 26 * flicker);
+        ctx.quadraticCurveTo(b.x + 10, b.y - 8, b.x, b.y - 2);
+        ctx.quadraticCurveTo(b.x - 10, b.y - 8, b.x, b.y - 26 * flicker);
+        ctx.fill();
+      }
+    }
+
+    drawAncientObelisks(ctx, timeSec) {
+      const cx = this.centerX;
+      const cy = this.centerY;
+      const r = this.baseRadius;
+      const offsetX = Math.min(this.width * 0.44, r * 1.65);
+
+      const drawObelisk = (x, baseY, height, width, side) => {
+        // Long cast shadow across desert floor
+        ctx.fillStyle = 'rgba(24, 13, 7, 0.34)';
+        ctx.beginPath();
+        ctx.moveTo(x - width * 0.5, baseY);
+        ctx.lineTo(x + width * 0.5, baseY);
+        ctx.lineTo(x + side * width * 2.2, baseY + height * 0.24);
+        ctx.lineTo(x + side * width * 1.2, baseY + height * 0.28);
+        ctx.closePath();
+        ctx.fill();
+
+        const topY = baseY - height;
+        const capH = width * 0.9;
+        const topW = width * 0.62;
+
+        // Left sunlit sandstone face
+        ctx.fillStyle = '#b98350';
+        ctx.beginPath();
+        ctx.moveTo(x - topW * 0.5, topY + capH);
+        ctx.lineTo(x, topY + capH);
+        ctx.lineTo(x, baseY);
+        ctx.lineTo(x - width * 0.5, baseY);
+        ctx.closePath();
+        ctx.fill();
+
+        // Right shaded sandstone face
+        ctx.fillStyle = '#754b2c';
+        ctx.beginPath();
+        ctx.moveTo(x, topY + capH);
+        ctx.lineTo(x + topW * 0.5, topY + capH);
+        ctx.lineTo(x + width * 0.5, baseY);
+        ctx.lineTo(x, baseY);
+        ctx.closePath();
+        ctx.fill();
+
+        // Pyramidion cap (gold-tipped)
+        ctx.fillStyle = '#e5be6a';
+        ctx.beginPath();
+        ctx.moveTo(x, topY);
+        ctx.lineTo(x - topW * 0.5, topY + capH);
+        ctx.lineTo(x, topY + capH);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = '#9c7233';
+        ctx.beginPath();
+        ctx.moveTo(x, topY);
+        ctx.lineTo(x, topY + capH);
+        ctx.lineTo(x + topW * 0.5, topY + capH);
+        ctx.closePath();
+        ctx.fill();
+
+        // Carved glowing rune bands
+        const glow = 0.45 + 0.35 * Math.sin(timeSec * 2 + x * 0.01);
+        ctx.strokeStyle = `rgba(92, 225, 230, ${glow})`;
+        ctx.lineWidth = 1.6;
+        for (let i = 1; i <= 4; i++) {
+          const bandY = topY + capH + (height - capH) * (i / 5.2);
+          ctx.beginPath();
+          ctx.moveTo(x - width * 0.28, bandY);
+          ctx.lineTo(x + width * 0.28, bandY);
+          ctx.stroke();
+        }
+      };
+
+      // Flanking primary obelisks
+      drawObelisk(cx - offsetX, cy + r * 0.14, r * 1.15, 36, -1);
+      drawObelisk(cx + offsetX, cy + r * 0.14, r * 1.15, 36, 1);
+    }
+
+    drawStonePlatforms(ctx) {
+      const cx = this.centerX;
+      const cy = this.centerY;
+      const r = this.baseRadius;
+
+      // Stepped sandstone court dais (outer octagon + inner stone circle)
+      const drawOctagon = (radius, fill, stroke, offsetY = 0) => {
+        ctx.fillStyle = fill;
+        ctx.strokeStyle = stroke;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        for (let i = 0; i < 8; i++) {
+          const a = (i / 8) * TAU + Math.PI / 8;
+          const px = cx + Math.cos(a) * radius;
+          const py = cy + offsetY + Math.sin(a) * radius;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      };
+
+      // Lower terrace shadow
+      drawOctagon(r + 74, 'rgba(24, 13, 7, 0.45)', 'transparent', 10);
+      // Lower sandstone platform
+      drawOctagon(r + 70, '#8a5d37', 'rgba(235, 194, 128, 0.3)', 0);
+      // Upper stepped platform
+      drawOctagon(r + 48, '#a37144', 'rgba(240, 205, 140, 0.42)', 0);
+
+      // Radial flagstone joints
+      ctx.strokeStyle = 'rgba(54, 33, 18, 0.42)';
+      ctx.lineWidth = 1.5;
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * TAU + Math.PI / 8;
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(a) * (r + 22), cy + Math.sin(a) * (r + 22));
+        ctx.lineTo(cx + Math.cos(a) * (r + 70), cy + Math.sin(a) * (r + 70));
+        ctx.stroke();
+      }
+    }
+
+    drawCollectorRings(ctx, timeSec) {
+      const cx = this.centerX;
+      const cy = this.centerY;
+      const r = this.baseRadius;
+      const pulse = 0.55 + 0.45 * Math.sin(timeSec * 2.2);
+
+      // Outer inlaid collector ring
+      ctx.strokeStyle = `rgba(228, 188, 106, ${0.28 + 0.16 * pulse})`;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r + 59, 0, TAU);
+      ctx.stroke();
+
+      // Segmented energy arc collectors
+      ctx.strokeStyle = `rgba(92, 225, 230, ${0.22 + 0.25 * pulse})`;
+      ctx.lineWidth = 2.5;
+      for (let i = 0; i < 4; i++) {
+        const start = i * (Math.PI / 2) + 0.28 + timeSec * 0.12;
+        ctx.beginPath();
+        ctx.arc(cx, cy, r + 39, start, start + 0.95);
+        ctx.stroke();
+      }
+    }
+
+    drawCentrifugeBase(ctx) {
+      const cx = this.centerX;
+      const cy = this.centerY;
+      const r = this.baseRadius;
+
+      // Crosshair axes inlaid in brass
+      ctx.strokeStyle = 'rgba(92, 225, 230, 0.14)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(cx - r - 56, cy);
+      ctx.lineTo(cx + r + 56, cy);
+      ctx.moveTo(cx, cy - r - 56);
+      ctx.lineTo(cx, cy + r + 56);
+      ctx.stroke();
+
+      // Recessed dark-basalt centrifuge basin
+      const platterGrad = ctx.createRadialGradient(cx, cy, r * 0.25, cx, cy, r + 22);
+      platterGrad.addColorStop(0, '#2a221c');
+      platterGrad.addColorStop(1, '#120d0a');
+      ctx.fillStyle = platterGrad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r + 22, 0, TAU);
+      ctx.fill();
+    }
+
+    drawRotatingObeliskRing(ctx) {
+      const cx = this.centerX;
+      const cy = this.centerY;
+      const r = this.baseRadius;
+
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(this.angle);
+
+      // Stone ring body
+      ctx.strokeStyle = '#2b3242';
+      ctx.lineWidth = 34;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, TAU);
+      ctx.stroke();
+
+      // Brass rims
+      ctx.strokeStyle = 'rgba(228, 188, 106, 0.45)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, r + 17, 0, TAU);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0, 0, r - 17, 0, TAU);
+      ctx.stroke();
+
+      // Glyph slots
+      for (const slot of this.slots) {
+        const a = slot.angleOffset;
+        const sx = Math.cos(a) * r;
+        const sy = Math.sin(a) * r;
+
+        ctx.save();
+        ctx.translate(sx, sy);
+        ctx.rotate(a + Math.PI / 2);
+
+        // Slot housing
+        ctx.fillStyle = slot.etched ? 'rgba(92, 225, 230, 0.22)' : 'rgba(10, 12, 18, 0.85)';
+        ctx.strokeStyle = slot.etched
+          ? '#5ce1e6'
+          : slot.flash > 0
+            ? '#e4bc6a'
+            : 'rgba(228, 188, 106, 0.55)';
+        ctx.lineWidth = slot.etched ? 2.2 : 1.5;
+
+        const w = 22;
+        const h = 22;
+        ctx.beginPath();
+        ctx.roundRect(-w / 2, -h / 2, w, h, 4);
+        ctx.fill();
+        ctx.stroke();
+
+        // Etched rune symbol
+        if (slot.etched || slot.flash > 0) {
+          ctx.strokeStyle = slot.etched ? '#5ce1e6' : `rgba(228, 188, 106, ${slot.flash})`;
+          ctx.lineWidth = 2;
+          this.drawGlyph(ctx, slot.glyphSeed, 6.5);
+        } else {
+          // Subtle un-etched guide notch
+          ctx.fillStyle = 'rgba(228, 188, 106, 0.35)';
+          ctx.beginPath();
+          ctx.arc(0, 0, 2.5, 0, TAU);
+          ctx.fill();
+        }
+
+        ctx.restore();
+      }
+
+      ctx.restore();
+    }
+
+    drawGlyph(ctx, seed, s) {
+      ctx.beginPath();
+      switch (seed % 4) {
+        case 0: // Diamond
+          ctx.moveTo(0, -s);
+          ctx.lineTo(s * 0.8, 0);
+          ctx.lineTo(0, s);
+          ctx.lineTo(-s * 0.8, 0);
+          ctx.closePath();
+          break;
+        case 1: // Hourglass
+          ctx.moveTo(-s * 0.7, -s);
+          ctx.lineTo(s * 0.7, -s);
+          ctx.lineTo(-s * 0.7, s);
+          ctx.lineTo(s * 0.7, s);
+          ctx.closePath();
+          break;
+        case 2: // Obelisk spire
+          ctx.moveTo(0, -s);
+          ctx.lineTo(s * 0.55, s * 0.65);
+          ctx.lineTo(0, s);
+          ctx.lineTo(-s * 0.55, s * 0.65);
+          ctx.closePath();
+          ctx.moveTo(0, -s * 0.3);
+          ctx.lineTo(0, s * 0.6);
+          break;
+        default: // Crossed rune
+          ctx.moveTo(-s * 0.7, 0);
+          ctx.lineTo(s * 0.7, 0);
+          ctx.moveTo(0, -s);
+          ctx.lineTo(0, s);
+          ctx.moveTo(-s * 0.45, -s * 0.55);
+          ctx.lineTo(s * 0.45, -s * 0.55);
+          break;
+      }
+      ctx.stroke();
+    }
+
+    drawCoreObelisk(ctx, timeSec) {
+      const cx = this.centerX;
+      const cy = this.centerY;
+      const s = this.baseRadius * 0.28;
+      const glow = 0.65 + 0.35 * Math.sin(timeSec * 2.4);
+
+      ctx.save();
+      ctx.translate(cx, cy);
+
+      // Soft energy halo
+      const halo = ctx.createRadialGradient(0, 0, 4, 0, 0, s * 2.1);
+      halo.addColorStop(0, `rgba(92, 225, 230, ${0.22 * glow})`);
+      halo.addColorStop(1, 'rgba(92, 225, 230, 0)');
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(0, 0, s * 2.1, 0, TAU);
+      ctx.fill();
+
+      // Octagonal obsidian core
+      ctx.fillStyle = '#141821';
+      ctx.strokeStyle = 'rgba(228, 188, 106, 0.7)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * TAU + Math.PI / 8;
+        const px = Math.cos(a) * s;
+        const py = Math.sin(a) * s;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Center diamond crystal
+      ctx.fillStyle = `rgba(92, 225, 230, ${0.7 + 0.3 * glow})`;
+      ctx.beginPath();
+      ctx.moveTo(0, -s * 0.42);
+      ctx.lineTo(s * 0.28, 0);
+      ctx.lineTo(0, s * 0.42);
+      ctx.lineTo(-s * 0.28, 0);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.restore();
+    }
+
+    drawStylus(ctx) {
+      const cx = this.centerX;
+      const cy = this.centerY;
+      const r = this.baseRadius;
+      const active = this.pulseTimer > 0;
+      const tipY = cy - r - (active ? 6 : 16);
+      const baseY = tipY - 34;
+
+      // Vertical alignment beam during pulse
+      if (active) {
+        const alpha = this.pulseTimer / 0.16;
+        ctx.strokeStyle = `rgba(92, 225, 230, ${alpha})`;
+        ctx.lineWidth = 6 * alpha;
+        ctx.beginPath();
+        ctx.moveTo(cx, tipY);
+        ctx.lineTo(cx, cy - r + 18);
+        ctx.stroke();
+      }
+
+      // Stylus triangle pointer
+      ctx.fillStyle = active ? '#5ce1e6' : '#e4bc6a';
+      ctx.strokeStyle = '#0b0d12';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(cx, tipY + 14);
+      ctx.lineTo(cx - 12, baseY + 10);
+      ctx.lineTo(cx + 12, baseY + 10);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    drawParticles(ctx) {
+      for (const p of this.particles) {
+        const alpha = Math.max(0, p.life / p.maxLife);
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size, 0, TAU);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    drawFloatingTexts(ctx) {
+      ctx.textAlign = 'center';
+      ctx.font = '700 14px "Segoe UI", system-ui, sans-serif';
+      for (const ft of this.floatingTexts) {
+        const alpha = Math.max(0, ft.life / ft.maxLife);
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = ft.color;
+        ctx.fillText(ft.text, ft.x, ft.y);
+      }
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  const canvas = document.getElementById('game-canvas');
+  if (canvas) {
+    new ObeliskCentrifugeGame(canvas);
+  }
+})();
