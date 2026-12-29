@@ -413,6 +413,10 @@
 
     goToMenu() {
       this.state = 'menu';
+      this.keysHeld.ccw = false;
+      this.keysHeld.cw = false;
+      this.updateRotationButtons();
+      if (this.warningEl) this.warningEl.classList.add('hidden');
       this.updateOverlays();
     }
 
@@ -428,6 +432,13 @@
       this.angle = 0;
       this.spinDir = 1;
       this.angularVelocity = lvl.baseSpeed;
+      this.keysHeld.ccw = false;
+      this.keysHeld.cw = false;
+      this.updateRotationButtons();
+      this.windForce = 0;
+      this.railWarning = '';
+      this.conflictIndices.clear();
+      if (this.warningEl) this.warningEl.classList.add('hidden');
       this.particles = [];
       this.floatingTexts = [];
       this.pulseTimer = 0;
@@ -698,10 +709,10 @@
       }
       const lvl = this.levels[this.selectedLevelIndex];
       const windEnabled = lvl ? lvl.windEnabled : false;
-      const nowSec = performance.now() * 0.001;
       const windStrength = lvl && lvl.windStrength ? lvl.windStrength : 0.48;
+      // Tie wind oscillation to elapsedTime so it pauses cleanly
       this.windForce = this.state === 'playing' && windEnabled
-        ? Math.sin(nowSec * 0.65) * windStrength
+        ? Math.sin(this.elapsedTime * 0.65) * windStrength
         : 0;
 
       let spinSpeed = this.state === 'playing' ? this.angularVelocity : 0.25;
@@ -715,7 +726,8 @@
         }
       }
       // Desert wind applies subtle rotational torque on Level 2+
-      this.angle = (this.angle + (spinSpeed * this.spinDir + this.windForce) * dt) % TAU;
+      const effectiveOmega = spinSpeed * this.spinDir + this.windForce;
+      this.angle = (this.angle + effectiveOmega * dt) % TAU;
 
       if (this.pulseTimer > 0) this.pulseTimer = Math.max(0, this.pulseTimer - dt);
       if (this.shakeTime > 0) {
@@ -724,7 +736,8 @@
       }
 
       // Density-based radial ore movement toward outer collector rings during rotation
-      const centrifugalFactor = Math.min(1, spinSpeed / 1.4);
+      const baseRef = lvl ? Math.max(0.7, lvl.baseSpeed) : 1.0;
+      const centrifugalFactor = Math.min(1, Math.abs(effectiveOmega) / (baseRef * 0.9));
       let newlyCollected = false;
       for (const slot of this.slots) {
         if (slot.flash > 0) slot.flash = Math.max(0, slot.flash - dt * 2.8);
