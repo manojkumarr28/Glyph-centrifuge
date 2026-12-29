@@ -69,9 +69,9 @@
 
       // Level definitions
       this.levels = [
-        { name: 'I — Sandstone Dawn', slots: 10, baseSpeed: 0.78 },
-        { name: 'II — Solar Court', slots: 12, baseSpeed: 0.98 },
-        { name: 'III — Obsidian Vortex', slots: 16, baseSpeed: 1.24 }
+        { name: 'I — Sandstone Dawn', slots: 8, baseSpeed: 0.72, windEnabled: false, simpleMixed: true },
+        { name: 'II — Solar Court', slots: 12, baseSpeed: 0.98, windEnabled: true, simpleMixed: false },
+        { name: 'III — Obsidian Vortex', slots: 16, baseSpeed: 1.24, windEnabled: true, simpleMixed: false }
       ];
       this.selectedLevelIndex = 0;
 
@@ -155,8 +155,13 @@
       // Track last occupied charge polarity per rail so identical charges never share the same rail
       const railLastPolarity = { A: null, B: null };
 
+      const lvl = this.levels[this.selectedLevelIndex];
+      const pool = lvl && lvl.simpleMixed
+        ? [ORE_TYPES[0], ORE_TYPES[1], ORE_TYPES[4]] // Solarite, Azurite, simple Electrum-Quartz mix
+        : ORE_TYPES;
+
       for (let i = 0; i < this.targetSlotCount; i++) {
-        const ore = { ...ORE_TYPES[(i + this.selectedLevelIndex) % ORE_TYPES.length] };
+        const ore = { ...pool[(i + this.selectedLevelIndex) % pool.length] };
         const rail = this.assignRailForCharge(ore.chargePolarity, i % 2 === 0 ? 'A' : 'B', railLastPolarity);
         railLastPolarity[rail] = ore.chargePolarity;
 
@@ -707,6 +712,10 @@
     }
 
     drawAmbientField(ctx, timeSec) {
+      const lvl = this.levels[this.selectedLevelIndex];
+      const windActive = lvl ? lvl.windEnabled : true;
+      if (!windActive) return; // Desert winds disabled on introductory level
+
       // Drifting golden desert dust motes
       for (const star of this.ambientStars) {
         const driftX = (star.nx * this.width + timeSec * (10 + star.r * 6)) % this.width;
