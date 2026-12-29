@@ -48,6 +48,7 @@
       this.separationEl = document.getElementById('hud-separation');
       this.rpmEl = document.getElementById('hud-rpm');
       this.integrityEl = document.getElementById('hud-integrity');
+      this.warningEl = document.getElementById('warning-banner');
       this.menuEl = document.getElementById('overlay-menu');
       this.instructionsEl = document.getElementById('overlay-instructions');
       this.levelsEl = document.getElementById('overlay-levels');
@@ -97,6 +98,8 @@
       this.pulseTimer = 0;
       this.shakeTime = 0;
       this.shakeIntensity = 0;
+      this.railWarning = '';
+      this.conflictIndices = new Set();
       this.particles = [];
       this.floatingTexts = [];
       this.ambientStars = [];
@@ -597,6 +600,14 @@
         this.syncHUD();
       }
 
+      if (this.state === 'playing') {
+        this.checkCollisions();
+      } else {
+        this.railWarning = '';
+        this.conflictIndices.clear();
+        if (this.warningEl) this.warningEl.classList.add('hidden');
+      }
+
       // Update particles
       for (let i = this.particles.length - 1; i >= 0; i--) {
         const p = this.particles[i];
@@ -614,6 +625,53 @@
         ft.y += ft.vy * dt;
         ft.life -= dt;
         if (ft.life <= 0) this.floatingTexts.splice(i, 1);
+      }
+    }
+
+    checkCollisions() {
+      this.conflictIndices.clear();
+      this.railWarning = '';
+
+      const nodeRadius = 12;
+      const proximityLimit = nodeRadius * 4.2;
+      const activeNodes = [];
+
+      for (const slot of this.slots) {
+        if (slot.etched || !slot.ore) continue;
+        const wa = this.angle + slot.angleOffset;
+        const wr = this.baseRadius + (slot.radialOffset || 0);
+        activeNodes.push({
+          slot,
+          x: this.centerX + Math.cos(wa) * wr,
+          y: this.centerY + Math.sin(wa) * wr
+        });
+      }
+
+      // Check node-to-node / same-rail incompatibility collisions
+      for (let i = 0; i < activeNodes.length; i++) {
+        for (let j = i + 1; j < activeNodes.length; j++) {
+          const a = activeNodes[i];
+          const b = activeNodes[j];
+          if (a.slot.rail !== b.slot.rail) continue;
+          if (a.slot.ore.chargePolarity !== b.slot.ore.chargePolarity) continue;
+
+          const dist = Math.hypot(a.x - b.x, a.y - b.y);
+          if (dist <= proximityLimit) {
+            this.conflictIndices.add(a.slot.index);
+            this.conflictIndices.add(b.slot.index);
+            const sign = a.slot.ore.chargePolarity > 0 ? '+' : '−';
+            this.railWarning = `Warning: Incompatible ${sign} nodes approaching Rail ${a.slot.rail}`;
+          }
+        }
+      }
+
+      if (this.warningEl) {
+        if (this.railWarning) {
+          this.warningEl.textContent = this.railWarning;
+          this.warningEl.classList.remove('hidden');
+        } else {
+          this.warningEl.classList.add('hidden');
+        }
       }
     }
 
@@ -1013,17 +1071,24 @@
         ctx.translate(sx, sy);
         ctx.rotate(a + Math.PI / 2);
 
-        // Slot housing tinted by ore type
+        // Slot housing tinted by ore type (or pulsing red on rail-charge conflict)
         const ore = slot.ore;
-        ctx.fillStyle = slot.etched ? 'rgba(92, 225, 230, 0.22)' : 'rgba(10, 12, 18, 0.85)';
-        ctx.strokeStyle = slot.etched
-          ? '#5ce1e6'
-          : slot.flash > 0
-            ? '#e4bc6a'
-            : ore
-              ? ore.color
-              : 'rgba(228, 188, 106, 0.55)';
-        ctx.lineWidth = slot.etched ? 2.2 : 1.8;
+        const isConflict = this.conflictIndices && this.conflictIndices.has(slot.index);
+        ctx.fillStyle = isConflict
+          ? 'rgba(232, 93, 93, 0.35)'
+          : slot.etched
+            ? 'rgba(92, 225, 230, 0.22)'
+            : 'rgba(10, 12, 18, 0.85)';
+        ctx.strokeStyle = isConflict
+          ? '#ff6b6b'
+          : slot.etched
+            ? '#5ce1e6'
+            : slot.flash > 0
+              ? '#e4bc6a'
+              : ore
+                ? ore.color
+                : 'rgba(228, 188, 106, 0.55)';
+        ctx.lineWidth = isConflict ? 2.8 : slot.etched ? 2.2 : 1.8;
 
         const w = 24;
         const h = 24;
