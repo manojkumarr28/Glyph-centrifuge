@@ -270,6 +270,25 @@
         } else if (e.code === 'KeyP' || e.code === 'Escape') {
           if (this.state === 'playing') this.pauseGame();
           else if (this.state === 'paused') this.resumeGame();
+        } else if (e.code === 'KeyR') {
+          // Immediate restart from gameplay, pause, victory, or failure
+          if (this.state !== 'menu') {
+            e.preventDefault();
+            this.startGame();
+          }
+        } else if (e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'Digit3') {
+          const idx = Number(e.code.replace('Digit', '')) - 1;
+          this.selectLevel(idx);
+          if (this.state === 'playing' || this.state === 'paused' || this.state === 'victory' || this.state === 'gameover') {
+            this.startGame();
+          }
+        } else if (e.code === 'BracketLeft' || e.code === 'BracketRight') {
+          const delta = e.code === 'BracketRight' ? 1 : -1;
+          const nextIdx = (this.selectedLevelIndex + delta + this.levels.length) % this.levels.length;
+          this.selectLevel(nextIdx);
+          if (this.state === 'playing' || this.state === 'paused') {
+            this.startGame();
+          }
         }
       });
 
