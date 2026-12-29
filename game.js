@@ -149,6 +149,7 @@
           etched: false,
           glyphSeed: (i * 37) % 12,
           flash: 0,
+          radialOffset: 0,
           ore: { ...ore }
         });
       }
@@ -414,8 +415,9 @@
       }
 
       const hitThreshold = (TAU / this.targetSlotCount) * 0.34;
-      const sx = this.centerX + Math.cos(this.stylusAngle) * this.baseRadius;
-      const sy = this.centerY + Math.sin(this.stylusAngle) * this.baseRadius;
+      const slotRadius = this.baseRadius + (bestSlot ? bestSlot.radialOffset : 0);
+      const sx = this.centerX + Math.cos(this.stylusAngle) * slotRadius;
+      const sy = this.centerY + Math.sin(this.stylusAngle) * slotRadius;
 
       if (bestSlot && !bestSlot.etched && bestDiff <= hitThreshold) {
         bestSlot.etched = true;
@@ -528,8 +530,18 @@
         if (this.shakeTime === 0) this.shakeIntensity = 0;
       }
 
+      // Density-based radial ore movement toward outer collector rings during rotation
+      const centrifugalFactor = Math.min(1, spinSpeed / 1.4);
       for (const slot of this.slots) {
         if (slot.flash > 0) slot.flash = Math.max(0, slot.flash - dt * 2.8);
+        if (slot.ore) {
+          // Lighter ores (density <= 1.0) settle on inner collector ring (+39);
+          // Heavier ores (density > 1.0) fling outward to outer collector ring (+59).
+          const targetOffset = slot.ore.density > 1.0 ? 59 : 39;
+          const desired = this.state === 'playing' ? targetOffset * centrifugalFactor : 0;
+          const moveRate = (0.9 + slot.ore.density * 1.1) * dt;
+          slot.radialOffset += (desired - slot.radialOffset) * Math.min(1, moveRate);
+        }
       }
 
       // Update particles
@@ -927,11 +939,22 @@
       ctx.arc(0, 0, r - 17, 0, TAU);
       ctx.stroke();
 
-      // Glyph slots
+      // Glyph / ore slots migrating outward by density
       for (const slot of this.slots) {
         const a = slot.angleOffset;
-        const sx = Math.cos(a) * r;
-        const sy = Math.sin(a) * r;
+        const oreRadius = r + (slot.radialOffset || 0);
+        const sx = Math.cos(a) * oreRadius;
+        const sy = Math.sin(a) * oreRadius;
+
+        // Subtle spoke connecting migrated ore back to the main ring
+        if (slot.radialOffset > 2) {
+          ctx.strokeStyle = slot.ore ? `${slot.ore.color}55` : 'rgba(228, 188, 106, 0.28)';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+          ctx.lineTo(sx, sy);
+          ctx.stroke();
+        }
 
         ctx.save();
         ctx.translate(sx, sy);
