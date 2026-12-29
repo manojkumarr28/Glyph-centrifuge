@@ -45,6 +45,7 @@
       this.hudEl = document.getElementById('hud');
       this.scoreEl = document.getElementById('hud-score');
       this.streakEl = document.getElementById('hud-streak');
+      this.separationEl = document.getElementById('hud-separation');
       this.rpmEl = document.getElementById('hud-rpm');
       this.integrityEl = document.getElementById('hud-integrity');
       this.menuEl = document.getElementById('overlay-menu');
@@ -160,9 +161,11 @@
           index: i,
           angleOffset: (i / this.targetSlotCount) * TAU,
           etched: false,
+          collected: false,
           glyphSeed: (i * 37) % 12,
           flash: 0,
           radialOffset: 0,
+          targetOffset: ore.density > 1.0 ? 59 : 39,
           rail,
           ore
         });
@@ -406,6 +409,10 @@
       this.scoreEl.textContent = String(this.score);
       const mult = Math.max(1, Math.min(5, Math.floor(this.streak / 3) + 1));
       this.streakEl.textContent = `x${mult}`;
+      if (this.separationEl) {
+        const collectedCount = this.slots.filter((s) => s.collected).length;
+        this.separationEl.textContent = `${collectedCount}/${this.slots.length}`;
+      }
       const rpm = Math.round((Math.abs(this.angularVelocity) / TAU) * 60);
       this.rpmEl.textContent = String(rpm);
 
@@ -557,16 +564,37 @@
 
       // Density-based radial ore movement toward outer collector rings during rotation
       const centrifugalFactor = Math.min(1, spinSpeed / 1.4);
+      let newlyCollected = false;
       for (const slot of this.slots) {
         if (slot.flash > 0) slot.flash = Math.max(0, slot.flash - dt * 2.8);
         if (slot.ore) {
           // Lighter ores (density <= 1.0) settle on inner collector ring (+39);
           // Heavier ores (density > 1.0) fling outward to outer collector ring (+59).
-          const targetOffset = slot.ore.density > 1.0 ? 59 : 39;
+          const targetOffset = slot.targetOffset || (slot.ore.density > 1.0 ? 59 : 39);
           const desired = this.state === 'playing' ? targetOffset * centrifugalFactor : 0;
           const moveRate = (0.9 + slot.ore.density * 1.1) * dt;
           slot.radialOffset += (desired - slot.radialOffset) * Math.min(1, moveRate);
+
+          // Detect when an ore reaches its correct collector ring
+          if (
+            this.state === 'playing' &&
+            !slot.collected &&
+            centrifugalFactor >= 0.92 &&
+            Math.abs(slot.radialOffset - targetOffset) <= 2.8
+          ) {
+            slot.collected = true;
+            slot.flash = 1;
+            newlyCollected = true;
+            this.score += 25;
+            const wa = this.angle + slot.angleOffset;
+            const wx = this.centerX + Math.cos(wa) * (this.baseRadius + slot.radialOffset);
+            const wy = this.centerY + Math.sin(wa) * (this.baseRadius + slot.radialOffset);
+            this.spawnSparks(wx, wy, slot.ore.color, 6);
+          }
         }
+      }
+      if (newlyCollected) {
+        this.syncHUD();
       }
 
       // Update particles
