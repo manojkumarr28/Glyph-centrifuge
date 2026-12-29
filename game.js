@@ -66,6 +66,7 @@
       this.scoreEl = document.getElementById('hud-score');
       this.streakEl = document.getElementById('hud-streak');
       this.separationEl = document.getElementById('hud-separation');
+      this.windEl = document.getElementById('hud-wind');
       this.rpmEl = document.getElementById('hud-rpm');
       this.integrityEl = document.getElementById('hud-integrity');
       this.warningEl = document.getElementById('warning-banner');
@@ -452,6 +453,14 @@
               : 'Objective: All ores separated — etch remaining glyphs!';
         }
       }
+      if (this.windEl) {
+        if (Math.abs(this.windForce) < 0.05) {
+          this.windEl.textContent = 'CALM';
+        } else {
+          const arrow = this.windForce > 0 ? '→' : '←';
+          this.windEl.textContent = `${arrow} ${Math.abs(this.windForce).toFixed(1)}`;
+        }
+      }
       const rpm = Math.round((Math.abs(this.angularVelocity) / TAU) * 60);
       this.rpmEl.textContent = String(rpm);
 
@@ -493,24 +502,36 @@
       if (bestSlot && !bestSlot.etched && bestDiff <= hitThreshold) {
         bestSlot.etched = true;
         bestSlot.flash = 1;
-        this.streak += 1;
+        const isConflict = this.conflictIndices && this.conflictIndices.has(bestSlot.index);
+        if (isConflict) {
+          this.streak = 0;
+        } else {
+          this.streak += 1;
+        }
         this.runesEtched += 1;
         const isPerfect = bestDiff <= hitThreshold * 0.42;
         const mult = Math.max(1, Math.min(5, Math.floor(this.streak / 3) + 1));
-        const pts = (isPerfect ? 120 : 75) * mult;
+        let pts = (isPerfect ? 120 : 75) * mult;
+        // Bonus when etching an ore that has already separated into its collector ring
+        if (bestSlot.collected && !isConflict) {
+          pts = Math.round(pts * 1.5);
+        }
         this.score += pts;
 
         // Gently ramp up speed
         this.angularVelocity = Math.min(2.9, this.angularVelocity + 0.035);
 
-        this.spawnSparks(sx, sy, isPerfect ? '#5ce1e6' : '#e4bc6a', isPerfect ? 18 : 11);
-        this.spawnFloatingText(
-          isPerfect ? `PERFECT +${pts}` : `+${pts}`,
-          sx,
-          sy - 24,
-          isPerfect ? '#5ce1e6' : '#e4bc6a'
-        );
-        this.triggerShake(0.09, isPerfect ? 4.5 : 2.5);
+        const label = isConflict
+          ? `UNSTABLE +${pts}`
+          : bestSlot.collected
+            ? `SEPARATED +${pts}`
+            : isPerfect
+              ? `PERFECT +${pts}`
+              : `+${pts}`;
+        const color = isConflict ? '#ff6b6b' : isPerfect ? '#5ce1e6' : '#e4bc6a';
+        this.spawnSparks(sx, sy, color, isPerfect ? 18 : 11);
+        this.spawnFloatingText(label, sx, sy - 24, color);
+        this.triggerShake(isConflict ? 0.16 : 0.09, isConflict ? 6 : isPerfect ? 4.5 : 2.5);
         this.selectNextTargets();
       } else {
         // Missed or double-etched
