@@ -63,9 +63,12 @@
 
       // DOM refs
       this.hudEl = document.getElementById('hud');
+      this.levelEl = document.getElementById('hud-level');
       this.scoreEl = document.getElementById('hud-score');
+      this.timerEl = document.getElementById('hud-timer');
       this.streakEl = document.getElementById('hud-streak');
       this.separationEl = document.getElementById('hud-separation');
+      this.statusEl = document.getElementById('hud-status');
       this.windEl = document.getElementById('hud-wind');
       this.rpmEl = document.getElementById('hud-rpm');
       this.integrityEl = document.getElementById('hud-integrity');
@@ -100,6 +103,7 @@
       // Game state
       this.state = 'menu'; // 'menu' | 'instructions' | 'levels' | 'playing' | 'paused' | 'gameover'
       this.score = 0;
+      this.elapsedTime = 0;
       this.bestScore = this.loadBestScore();
       this.streak = 0;
       this.runesEtched = 0;
@@ -384,6 +388,7 @@
       const lvl = this.levels[this.selectedLevelIndex];
       this.state = 'playing';
       this.score = 0;
+      this.elapsedTime = 0;
       this.streak = 0;
       this.runesEtched = 0;
       this.integrity = this.maxIntegrity;
@@ -439,8 +444,17 @@
       this.gameoverEl.classList.toggle('hidden', this.state !== 'gameover');
     }
 
+    formatTime(sec) {
+      const total = Math.max(0, Math.floor(sec));
+      const m = String(Math.floor(total / 60)).padStart(2, '0');
+      const s = String(total % 60).padStart(2, '0');
+      return `${m}:${s}`;
+    }
+
     syncHUD() {
+      if (this.levelEl) this.levelEl.textContent = String(this.selectedLevelIndex + 1);
       this.scoreEl.textContent = String(this.score);
+      if (this.timerEl) this.timerEl.textContent = this.formatTime(this.elapsedTime);
       const mult = Math.max(1, Math.min(5, Math.floor(this.streak / 3) + 1));
       this.streakEl.textContent = `x${mult}`;
       if (this.separationEl) {
@@ -453,12 +467,35 @@
               : 'Objective: All ores separated — etch remaining glyphs!';
         }
       }
+      if (this.statusEl) {
+        const status =
+          this.state === 'paused'
+            ? 'PAUSED'
+            : this.conflictIndices && this.conflictIndices.size > 0
+              ? 'CONFLICT'
+              : Math.abs(this.windForce) >= 0.45
+                ? 'WIND GUST'
+                : this.slots.some((s) => !s.collected)
+                  ? 'SEPARATING'
+                  : 'STABLE';
+        this.statusEl.textContent = status;
+        this.statusEl.style.color =
+          status === 'CONFLICT'
+            ? '#ff6b6b'
+            : status === 'WIND GUST'
+              ? '#ffb84d'
+              : status === 'STABLE'
+                ? '#5ce1e6'
+                : '#f0c975';
+      }
       if (this.windEl) {
         if (Math.abs(this.windForce) < 0.05) {
           this.windEl.textContent = 'CALM';
+          this.windEl.style.color = '#f0c975';
         } else {
           const arrow = this.windForce > 0 ? '→' : '←';
           this.windEl.textContent = `${arrow} ${Math.abs(this.windForce).toFixed(1)}`;
+          this.windEl.style.color = Math.abs(this.windForce) >= 0.45 ? '#ffb84d' : '#f0c975';
         }
       }
       const rpm = Math.round((Math.abs(this.angularVelocity) / TAU) * 60);
@@ -604,6 +641,10 @@
       if (this.state === 'paused') return;
 
       // Menu idles slowly for a living background
+      if (this.state === 'playing') {
+        this.elapsedTime += dt;
+        if (this.timerEl) this.timerEl.textContent = this.formatTime(this.elapsedTime);
+      }
       const lvl = this.levels[this.selectedLevelIndex];
       const windEnabled = lvl ? lvl.windEnabled : false;
       const nowSec = performance.now() * 0.001;
