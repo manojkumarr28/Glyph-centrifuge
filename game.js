@@ -471,6 +471,7 @@
       this.drawCollectorRings(ctx, timeSec);
       this.drawCentrifugeBase(ctx);
       this.drawRotatingObeliskRing(ctx);
+      this.drawTwoNodeCentrifuge(ctx, timeSec);
       this.drawCoreObelisk(ctx, timeSec);
       this.drawStylus(ctx);
       this.drawAmbientField(ctx, timeSec);
@@ -905,6 +906,104 @@
           break;
       }
       ctx.stroke();
+    }
+
+    drawTwoNodeCentrifuge(ctx, timeSec) {
+      const cx = this.centerX;
+      const cy = this.centerY;
+      const armLen = this.baseRadius * 0.72;
+      const drumRadius = Math.max(18, this.baseRadius * 0.135);
+      const etchedRatio = this.slots.length > 0
+        ? this.slots.filter((s) => s.etched).length / this.slots.length
+        : 0;
+
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(this.angle);
+
+      // Connecting twin truss rails linking central mechanism to both density drums
+      const railHalfGap = 9;
+      ctx.strokeStyle = '#c89b52';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(-armLen, -railHalfGap);
+      ctx.lineTo(armLen, -railHalfGap);
+      ctx.moveTo(-armLen, railHalfGap);
+      ctx.lineTo(armLen, railHalfGap);
+      ctx.stroke();
+
+      // Inner dark iron backing behind rails
+      ctx.strokeStyle = 'rgba(20, 14, 10, 0.7)';
+      ctx.lineWidth = 2;
+      const rungs = 6;
+      for (let i = -rungs; i <= rungs; i++) {
+        const rx = (i / rungs) * (armLen - drumRadius * 0.6);
+        if (Math.abs(rx) < this.baseRadius * 0.24) continue;
+        ctx.beginPath();
+        ctx.moveTo(rx, -railHalfGap);
+        ctx.lineTo(rx, railHalfGap);
+        ctx.stroke();
+      }
+
+      // Two opposing density drums (Node A & Node B)
+      const drumPositions = [-armLen, armLen];
+      for (let i = 0; i < drumPositions.length; i++) {
+        const dx = drumPositions[i];
+        const pulse = 0.7 + 0.3 * Math.sin(timeSec * 3.2 + i * Math.PI);
+
+        // Soft collector arc aura around each drum
+        const aura = ctx.createRadialGradient(dx, 0, drumRadius * 0.3, dx, 0, drumRadius * 1.9);
+        aura.addColorStop(0, `rgba(92, 225, 230, ${0.22 * pulse})`);
+        aura.addColorStop(1, 'rgba(92, 225, 230, 0)');
+        ctx.fillStyle = aura;
+        ctx.beginPath();
+        ctx.arc(dx, 0, drumRadius * 1.9, 0, TAU);
+        ctx.fill();
+
+        // Outer brass housing ring
+        ctx.fillStyle = '#1f1914';
+        ctx.strokeStyle = '#e4bc6a';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.arc(dx, 0, drumRadius, 0, TAU);
+        ctx.fill();
+        ctx.stroke();
+
+        // Density fluid / energy fill ring
+        ctx.strokeStyle = `rgba(92, 225, 230, ${0.55 + 0.45 * pulse})`;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(dx, 0, drumRadius - 6, -Math.PI / 2, -Math.PI / 2 + TAU * Math.max(0.12, etchedRatio));
+        ctx.stroke();
+
+        // Drum end-cap hub
+        ctx.fillStyle = '#a37144';
+        ctx.beginPath();
+        ctx.arc(dx, 0, drumRadius * 0.32, 0, TAU);
+        ctx.fill();
+      }
+
+      // Central rotating gear ring around core obelisk
+      const gearOuter = this.baseRadius * 0.36;
+      const gearInner = this.baseRadius * 0.31;
+      const teeth = 12;
+      ctx.fillStyle = '#2d231b';
+      ctx.strokeStyle = 'rgba(228, 188, 106, 0.72)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      for (let i = 0; i < teeth * 2; i++) {
+        const a = (i / (teeth * 2)) * TAU;
+        const rad = i % 2 === 0 ? gearOuter : gearInner;
+        const px = Math.cos(a) * rad;
+        const py = Math.sin(a) * rad;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.restore();
     }
 
     drawCoreObelisk(ctx, timeSec) {
