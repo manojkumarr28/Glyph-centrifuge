@@ -141,12 +141,48 @@
       this.lastTime = 0;
       this.rafId = null;
 
+      // Lightweight Web Audio API sound effects
+      this.audioCtx = null;
+      this.soundEnabled = true;
+
       this.initAmbientField();
       this.buildSlots();
       this.bindEvents();
       this.resize();
       this.syncHUD();
       this.startLoop();
+    }
+
+    playTone(freq, duration = 0.12, type = 'triangle', gainVal = 0.08, slideTo = null) {
+      if (!this.soundEnabled) return;
+      try {
+        if (!this.audioCtx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (!AC) return;
+          this.audioCtx = new AC();
+        }
+        if (this.audioCtx.state === 'suspended') this.audioCtx.resume();
+        const now = this.audioCtx.currentTime;
+        const osc = this.audioCtx.createOscillator();
+        const gain = this.audioCtx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, now);
+        if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, now + duration);
+        gain.gain.setValueAtTime(gainVal, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+        osc.connect(gain);
+        gain.connect(this.audioCtx.destination);
+        osc.start(now);
+        osc.stop(now + duration);
+      } catch {
+        // Ignore audio errors on restricted environments
+      }
+    }
+
+    toggleSound() {
+      this.soundEnabled = !this.soundEnabled;
+      const btn = document.getElementById('btn-sound');
+      if (btn) btn.textContent = this.soundEnabled ? '🔊' : '🔇';
     }
 
     loadBestScore() {
@@ -270,6 +306,8 @@
         } else if (e.code === 'KeyP' || e.code === 'Escape') {
           if (this.state === 'playing') this.pauseGame();
           else if (this.state === 'paused') this.resumeGame();
+        } else if (e.code === 'KeyM') {
+          this.toggleSound();
         } else if (e.code === 'KeyR') {
           // Immediate restart from gameplay, pause, victory, or failure
           if (this.state !== 'menu') {
@@ -336,6 +374,7 @@
       document.getElementById('btn-levels-back').addEventListener('click', () => this.goToMenu());
       document.getElementById('btn-levels-play').addEventListener('click', () => this.startGame());
       document.getElementById('btn-menu-restart').addEventListener('click', () => this.startGame());
+      document.getElementById('btn-sound').addEventListener('click', () => this.toggleSound());
       document.getElementById('btn-pause').addEventListener('click', () => this.pauseGame());
       document.getElementById('btn-resume').addEventListener('click', () => this.resumeGame());
       document.getElementById('btn-restart-pause').addEventListener('click', () => this.startGame());
@@ -476,6 +515,8 @@
         const isLast = this.selectedLevelIndex >= this.levels.length - 1;
         this.nextLevelBtn.textContent = isLast ? 'Play Level 1' : 'Next Level';
       }
+      this.playTone(440, 0.14, 'triangle', 0.08, 660);
+      setTimeout(() => this.playTone(660, 0.24, 'triangle', 0.08, 880), 110);
       this.updateOverlays();
     }
 
@@ -489,6 +530,7 @@
       this.finalScoreEl.textContent = String(this.score);
       this.finalBestEl.textContent = String(this.bestScore);
       this.finalRunesEl.textContent = String(this.runesEtched);
+      this.playTone(210, 0.28, 'sawtooth', 0.06, 95);
       this.updateOverlays();
     }
 
@@ -630,6 +672,7 @@
         const color = isConflict ? '#ff6b6b' : isPerfect ? '#5ce1e6' : '#e4bc6a';
         this.spawnSparks(sx, sy, color, isPerfect ? 18 : 11);
         this.spawnFloatingText(label, sx, sy - 24, color);
+        this.playTone(isConflict ? 160 : isPerfect ? 740 : 520, isConflict ? 0.18 : 0.11, isConflict ? 'sawtooth' : 'triangle', 0.07);
         this.triggerShake(isConflict ? 0.16 : 0.09, isConflict ? 6 : isPerfect ? 4.5 : 2.5);
         this.selectNextTargets();
       } else {
@@ -638,6 +681,7 @@
         this.integrity = Math.max(0, this.integrity - 1);
         this.spawnSparks(sx, sy, '#e85d5d', 14);
         this.spawnFloatingText('MISS', sx, sy - 24, '#e85d5d');
+        this.playTone(140, 0.2, 'sawtooth', 0.07, 90);
         this.triggerShake(0.18, 7);
 
         if (this.integrity <= 0) {
@@ -764,6 +808,7 @@
             const wx = this.centerX + Math.cos(wa) * (this.baseRadius + slot.radialOffset);
             const wy = this.centerY + Math.sin(wa) * (this.baseRadius + slot.radialOffset);
             this.spawnSparks(wx, wy, slot.ore.color, 6);
+            this.playTone(620, 0.09, 'sine', 0.045, 780);
           }
         }
       }
