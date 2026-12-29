@@ -99,6 +99,7 @@
       this.pulseTimer = 0;
       this.shakeTime = 0;
       this.shakeIntensity = 0;
+      this.windForce = 0; // Active rotational wind torque when windEnabled is true
       this.railWarning = '';
       this.conflictIndices = new Set();
       this.particles = [];
@@ -562,6 +563,13 @@
       if (this.state === 'paused') return;
 
       // Menu idles slowly for a living background
+      const lvl = this.levels[this.selectedLevelIndex];
+      const windEnabled = lvl ? lvl.windEnabled : false;
+      const nowSec = performance.now() * 0.001;
+      this.windForce = this.state === 'playing' && windEnabled
+        ? Math.sin(nowSec * 0.65) * 0.48
+        : 0;
+
       let spinSpeed = this.state === 'playing' ? this.angularVelocity : 0.25;
       if (this.state === 'playing') {
         if (this.keysHeld.ccw && !this.keysHeld.cw) {
@@ -572,7 +580,8 @@
           spinSpeed = Math.max(this.angularVelocity, 1.45);
         }
       }
-      this.angle = (this.angle + spinSpeed * this.spinDir * dt) % TAU;
+      // Desert wind applies subtle rotational torque on Level 2+
+      this.angle = (this.angle + (spinSpeed * this.spinDir + this.windForce) * dt) % TAU;
 
       if (this.pulseTimer > 0) this.pulseTimer = Math.max(0, this.pulseTimer - dt);
       if (this.shakeTime > 0) {
@@ -726,15 +735,30 @@
       const windActive = lvl ? lvl.windEnabled : true;
       if (!windActive) return; // Desert winds disabled on introductory level
 
-      // Drifting golden desert dust motes
+      const windDir = this.windForce >= 0 ? 1 : -1;
+      const windMag = 0.6 + Math.abs(this.windForce) * 2.2;
+
+      // Drifting golden desert sand particles
       for (const star of this.ambientStars) {
-        const driftX = (star.nx * this.width + timeSec * (10 + star.r * 6)) % this.width;
-        const driftY = star.ny * this.height + Math.sin(timeSec * 0.9 + star.phase) * 8;
-        const twinkle = 0.5 + 0.5 * Math.sin(timeSec * 1.4 + star.phase);
-        ctx.fillStyle = `rgba(246, 214, 148, ${star.alpha * 0.85 * twinkle})`;
+        const speed = (28 + star.r * 22) * windMag;
+        let driftX = (star.nx * this.width + timeSec * speed * windDir) % this.width;
+        if (driftX < 0) driftX += this.width;
+        const driftY = star.ny * this.height + Math.sin(timeSec * 1.4 + star.phase) * 10;
+        const twinkle = 0.5 + 0.5 * Math.sin(timeSec * 1.6 + star.phase);
+        const alpha = star.alpha * 0.9 * twinkle;
+
+        ctx.fillStyle = `rgba(246, 214, 148, ${alpha})`;
         ctx.beginPath();
         ctx.arc(driftX, driftY, star.r * 0.9, 0, TAU);
         ctx.fill();
+
+        // Subtle animated sand streak behind fast-moving wind particles
+        ctx.strokeStyle = `rgba(235, 194, 128, ${alpha * 0.5})`;
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.moveTo(driftX, driftY);
+        ctx.lineTo(driftX - windDir * (12 + star.r * 10) * windMag, driftY);
+        ctx.stroke();
       }
     }
 
