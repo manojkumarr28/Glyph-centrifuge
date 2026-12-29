@@ -49,6 +49,7 @@
       this.rpmEl = document.getElementById('hud-rpm');
       this.integrityEl = document.getElementById('hud-integrity');
       this.warningEl = document.getElementById('warning-banner');
+      this.objectiveEl = document.getElementById('objective-indicator');
       this.menuEl = document.getElementById('overlay-menu');
       this.instructionsEl = document.getElementById('overlay-instructions');
       this.levelsEl = document.getElementById('overlay-levels');
@@ -406,6 +407,9 @@
     updateOverlays() {
       const showHud = this.state === 'playing' || this.state === 'paused';
       this.hudEl.classList.toggle('hidden', !showHud);
+      if (this.objectiveEl) {
+        this.objectiveEl.classList.toggle('hidden', this.state !== 'playing');
+      }
       this.menuEl.classList.toggle('hidden', this.state !== 'menu');
       this.instructionsEl.classList.toggle('hidden', this.state !== 'instructions');
       this.levelsEl.classList.toggle('hidden', this.state !== 'levels');
@@ -420,6 +424,12 @@
       if (this.separationEl) {
         const collectedCount = this.slots.filter((s) => s.collected).length;
         this.separationEl.textContent = `${collectedCount}/${this.slots.length}`;
+        if (this.objectiveEl) {
+          this.objectiveEl.textContent =
+            collectedCount < this.slots.length
+              ? `Objective: Separate ores (${collectedCount}/${this.slots.length}) & etch aligned glyphs`
+              : 'Objective: All ores separated — etch remaining glyphs!';
+        }
       }
       const rpm = Math.round((Math.abs(this.angularVelocity) / TAU) * 60);
       this.rpmEl.textContent = String(rpm);

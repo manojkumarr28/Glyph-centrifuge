@@ -185,6 +185,24 @@ body {
   to { opacity: 1; transform: translateX(-50%) scale(1.02); }
 }
 
+.objective-indicator {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 7px 16px;
+  border-radius: 999px;
+  background: rgba(29, 21, 15, 0.82);
+  border: 1px solid var(--panel-border);
+  color: var(--text-main);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  pointer-events: none;
+  z-index: 5;
+  white-space: nowrap;
+}
+
 .panel {
   width: min(440px, 100%);
   padding: 32px 28px;
