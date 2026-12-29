@@ -10,17 +10,18 @@
   const BEST_KEY = 'obelisk_centrifuge_best';
 
   const ORE_TYPES = [
-    { id: 'solarite', name: 'Solarite', color: '#f4b942', density: 1.0, charge: '+1', mixed: false },
-    { id: 'azurite', name: 'Azurite', color: '#4fc3f7', density: 0.7, charge: '-1', mixed: false },
-    { id: 'cinnabar', name: 'Cinnabar', color: '#ef5350', density: 1.4, charge: '+2', mixed: false },
-    { id: 'verdite', name: 'Verdite', color: '#66bb6a', density: 0.85, charge: '0', mixed: false },
+    { id: 'solarite', name: 'Solarite', color: '#f4b942', density: 1.0, charge: '+1', chargePolarity: 1, mixed: false },
+    { id: 'azurite', name: 'Azurite', color: '#4fc3f7', density: 0.7, charge: '-1', chargePolarity: -1, mixed: false },
+    { id: 'cinnabar', name: 'Cinnabar', color: '#ef5350', density: 1.4, charge: '+2', chargePolarity: 1, mixed: false },
+    { id: 'verdite', name: 'Verdite', color: '#66bb6a', density: 0.85, charge: '-2', chargePolarity: -1, mixed: false },
     {
       id: 'electrum_quartz',
       name: 'Electrum-Quartz',
       color: '#f4b942',
       secondaryColor: '#4fc3f7',
       density: 1.2,
-      charge: '±1',
+      charge: '+1/-1',
+      chargePolarity: 1,
       mixed: true
     },
     {
@@ -29,7 +30,8 @@
       color: '#ef5350',
       secondaryColor: '#66bb6a',
       density: 1.3,
-      charge: '+2/0',
+      charge: '-1/+2',
+      chargePolarity: -1,
       mixed: true
     }
   ];
@@ -141,8 +143,19 @@
 
     buildSlots() {
       this.slots = [];
+      // Assign distinct positive (+1) and negative (-1) charge polarities to the two rails/drums
+      this.drumNodes = [
+        { label: 'A', chargePolarity: 1, ore: { ...ORE_TYPES[0] } },
+        { label: 'B', chargePolarity: -1, ore: { ...ORE_TYPES[1] } }
+      ];
+      // Track last occupied charge polarity per rail so identical charges never share the same rail
+      const railLastPolarity = { A: null, B: null };
+
       for (let i = 0; i < this.targetSlotCount; i++) {
-        const ore = ORE_TYPES[(i + this.selectedLevelIndex) % ORE_TYPES.length];
+        const ore = { ...ORE_TYPES[(i + this.selectedLevelIndex) % ORE_TYPES.length] };
+        const rail = this.assignRailForCharge(ore.chargePolarity, i % 2 === 0 ? 'A' : 'B', railLastPolarity);
+        railLastPolarity[rail] = ore.chargePolarity;
+
         this.slots.push({
           index: i,
           angleOffset: (i / this.targetSlotCount) * TAU,
@@ -150,16 +163,28 @@
           glyphSeed: (i * 37) % 12,
           flash: 0,
           radialOffset: 0,
-          ore: { ...ore }
+          rail,
+          ore
         });
       }
-      // Assign distinct ore properties to the two density drums
-      this.drumNodes = [
-        { label: 'A', ore: { ...ORE_TYPES[0] } },
-        { label: 'B', ore: { ...ORE_TYPES[1] } }
-      ];
       // Mark one initial target slot clearly
       this.selectNextTargets();
+    }
+
+    /**
+     * Prevents two identically charged nodes from occupying the same rail.
+     * Returns the preferred rail if safe, otherwise flips to the opposite rail.
+     */
+    assignRailForCharge(polarity, preferredRail, railLastPolarity) {
+      const otherRail = preferredRail === 'A' ? 'B' : 'A';
+      if (railLastPolarity[preferredRail] === polarity && railLastPolarity[otherRail] !== polarity) {
+        return otherRail;
+      }
+      return preferredRail;
+    }
+
+    canPlaceOnRail(rail, polarity) {
+      return !this.slots.some((s) => s.rail === rail && !s.etched && s.ore && s.ore.chargePolarity === polarity);
     }
 
     selectNextTargets() {
@@ -1135,11 +1160,12 @@
         ctx.fill();
 
         if (drumOre) {
+          const sign = this.drumNodes[i].chargePolarity > 0 ? '+' : '−';
           ctx.fillStyle = '#140e0a';
-          ctx.font = '700 8px "Segoe UI", system-ui, sans-serif';
+          ctx.font = '700 9px "Segoe UI", system-ui, sans-serif';
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
-          ctx.fillText(drumOre.density.toFixed(1), dx, 0.5);
+          ctx.fillText(`${sign}${drumOre.density.toFixed(1)}`, dx, 0.5);
         }
       }
 
