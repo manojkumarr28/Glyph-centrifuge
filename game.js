@@ -9,6 +9,31 @@
   const TAU = Math.PI * 2;
   const BEST_KEY = 'obelisk_centrifuge_best';
 
+  const ORE_TYPES = [
+    { id: 'solarite', name: 'Solarite', color: '#f4b942', density: 1.0, charge: '+1', mixed: false },
+    { id: 'azurite', name: 'Azurite', color: '#4fc3f7', density: 0.7, charge: '-1', mixed: false },
+    { id: 'cinnabar', name: 'Cinnabar', color: '#ef5350', density: 1.4, charge: '+2', mixed: false },
+    { id: 'verdite', name: 'Verdite', color: '#66bb6a', density: 0.85, charge: '0', mixed: false },
+    {
+      id: 'electrum_quartz',
+      name: 'Electrum-Quartz',
+      color: '#f4b942',
+      secondaryColor: '#4fc3f7',
+      density: 1.2,
+      charge: '±1',
+      mixed: true
+    },
+    {
+      id: 'ember_jade',
+      name: 'Ember-Jade',
+      color: '#ef5350',
+      secondaryColor: '#66bb6a',
+      density: 1.3,
+      charge: '+2/0',
+      mixed: true
+    }
+  ];
+
   class ObeliskCentrifugeGame {
     constructor(canvas) {
       this.canvas = canvas;
@@ -115,14 +140,21 @@
     buildSlots() {
       this.slots = [];
       for (let i = 0; i < this.targetSlotCount; i++) {
+        const ore = ORE_TYPES[(i + this.selectedLevelIndex) % ORE_TYPES.length];
         this.slots.push({
           index: i,
           angleOffset: (i / this.targetSlotCount) * TAU,
           etched: false,
           glyphSeed: (i * 37) % 12,
-          flash: 0
+          flash: 0,
+          ore: { ...ore }
         });
       }
+      // Assign distinct ore properties to the two density drums
+      this.drumNodes = [
+        { label: 'A', ore: { ...ORE_TYPES[0] } },
+        { label: 'B', ore: { ...ORE_TYPES[1] } }
+      ];
       // Mark one initial target slot clearly
       this.selectNextTargets();
     }
@@ -835,27 +867,53 @@
         ctx.translate(sx, sy);
         ctx.rotate(a + Math.PI / 2);
 
-        // Slot housing
+        // Slot housing tinted by ore type
+        const ore = slot.ore;
         ctx.fillStyle = slot.etched ? 'rgba(92, 225, 230, 0.22)' : 'rgba(10, 12, 18, 0.85)';
         ctx.strokeStyle = slot.etched
           ? '#5ce1e6'
           : slot.flash > 0
             ? '#e4bc6a'
-            : 'rgba(228, 188, 106, 0.55)';
-        ctx.lineWidth = slot.etched ? 2.2 : 1.5;
+            : ore
+              ? ore.color
+              : 'rgba(228, 188, 106, 0.55)';
+        ctx.lineWidth = slot.etched ? 2.2 : 1.8;
 
-        const w = 22;
-        const h = 22;
+        const w = 24;
+        const h = 24;
         ctx.beginPath();
         ctx.roundRect(-w / 2, -h / 2, w, h, 4);
         ctx.fill();
         ctx.stroke();
 
-        // Etched rune symbol
+        // Etched rune symbol or colored ore node core
         if (slot.etched || slot.flash > 0) {
           ctx.strokeStyle = slot.etched ? '#5ce1e6' : `rgba(228, 188, 106, ${slot.flash})`;
           ctx.lineWidth = 2;
           this.drawGlyph(ctx, slot.glyphSeed, 6.5);
+        } else if (ore) {
+          if (ore.mixed) {
+            // Split dual-color core for mixed ores
+            ctx.fillStyle = ore.color;
+            ctx.beginPath();
+            ctx.arc(0, 0, 5.5, Math.PI * 0.5, Math.PI * 1.5);
+            ctx.fill();
+            ctx.fillStyle = ore.secondaryColor;
+            ctx.beginPath();
+            ctx.arc(0, 0, 5.5, -Math.PI * 0.5, Math.PI * 0.5);
+            ctx.fill();
+          } else {
+            ctx.fillStyle = ore.color;
+            ctx.beginPath();
+            ctx.arc(0, 0, 5, 0, TAU);
+            ctx.fill();
+          }
+          // Subtle charge label inside un-etched ore node
+          ctx.fillStyle = '#0d0906';
+          ctx.font = '700 7px "Segoe UI", system-ui, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(ore.charge, 0, 0.5);
         } else {
           // Subtle un-etched guide notch
           ctx.fillStyle = 'rgba(228, 188, 106, 0.35)';
@@ -976,11 +1034,20 @@
         ctx.arc(dx, 0, drumRadius - 6, -Math.PI / 2, -Math.PI / 2 + TAU * Math.max(0.12, etchedRatio));
         ctx.stroke();
 
-        // Drum end-cap hub
-        ctx.fillStyle = '#a37144';
+        // Drum end-cap hub colored by assigned drum ore
+        const drumOre = this.drumNodes && this.drumNodes[i] ? this.drumNodes[i].ore : null;
+        ctx.fillStyle = drumOre ? drumOre.color : '#a37144';
         ctx.beginPath();
-        ctx.arc(dx, 0, drumRadius * 0.32, 0, TAU);
+        ctx.arc(dx, 0, drumRadius * 0.42, 0, TAU);
         ctx.fill();
+
+        if (drumOre) {
+          ctx.fillStyle = '#140e0a';
+          ctx.font = '700 8px "Segoe UI", system-ui, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(drumOre.density.toFixed(1), dx, 0.5);
+        }
       }
 
       // Central rotating gear ring around core obelisk
