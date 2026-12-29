@@ -78,7 +78,13 @@
       this.instructionsEl = document.getElementById('overlay-instructions');
       this.levelsEl = document.getElementById('overlay-levels');
       this.pauseEl = document.getElementById('overlay-pause');
+      this.victoryEl = document.getElementById('overlay-victory');
       this.gameoverEl = document.getElementById('overlay-gameover');
+      this.failureReasonEl = document.getElementById('failure-reason');
+      this.victoryScoreEl = document.getElementById('victory-score');
+      this.victoryTimeEl = document.getElementById('victory-time');
+      this.victorySeparatedEl = document.getElementById('victory-separated');
+      this.nextLevelBtn = document.getElementById('btn-next-level');
       this.selectedLevelLabel = document.getElementById('selected-level-label');
       this.finalScoreEl = document.getElementById('final-score');
       this.finalBestEl = document.getElementById('final-best');
@@ -317,6 +323,13 @@
       document.getElementById('btn-pause-menu').addEventListener('click', () => this.goToMenu());
       document.getElementById('btn-restart').addEventListener('click', () => this.startGame());
       document.getElementById('btn-gameover-menu').addEventListener('click', () => this.goToMenu());
+      document.getElementById('btn-victory-restart').addEventListener('click', () => this.startGame());
+      document.getElementById('btn-victory-menu').addEventListener('click', () => this.goToMenu());
+      document.getElementById('btn-next-level').addEventListener('click', () => {
+        const nextIdx = (this.selectedLevelIndex + 1) % this.levels.length;
+        this.selectLevel(nextIdx);
+        this.startGame();
+      });
 
       document.querySelectorAll('.level-card').forEach((card) => {
         card.addEventListener('click', () => {
@@ -419,12 +432,30 @@
       this.updateOverlays();
     }
 
-    endGame() {
+    winLevel() {
+      this.state = 'victory';
+      if (this.score > this.bestScore) {
+        this.bestScore = this.score;
+        this.saveBestScore(this.bestScore);
+      }
+      const collectedCount = this.slots.filter((s) => s.collected).length;
+      if (this.victoryScoreEl) this.victoryScoreEl.textContent = String(this.score);
+      if (this.victoryTimeEl) this.victoryTimeEl.textContent = this.formatTime(this.elapsedTime);
+      if (this.victorySeparatedEl) this.victorySeparatedEl.textContent = `${collectedCount}/${this.slots.length}`;
+      if (this.nextLevelBtn) {
+        const isLast = this.selectedLevelIndex >= this.levels.length - 1;
+        this.nextLevelBtn.textContent = isLast ? 'Play Level 1' : 'Next Level';
+      }
+      this.updateOverlays();
+    }
+
+    endGame(reason = 'Integrity depleted due to missed or unstable etches.') {
       this.state = 'gameover';
       if (this.score > this.bestScore) {
         this.bestScore = this.score;
         this.saveBestScore(this.bestScore);
       }
+      if (this.failureReasonEl) this.failureReasonEl.textContent = reason;
       this.finalScoreEl.textContent = String(this.score);
       this.finalBestEl.textContent = String(this.bestScore);
       this.finalRunesEl.textContent = String(this.runesEtched);
@@ -441,6 +472,7 @@
       this.instructionsEl.classList.toggle('hidden', this.state !== 'instructions');
       this.levelsEl.classList.toggle('hidden', this.state !== 'levels');
       this.pauseEl.classList.toggle('hidden', this.state !== 'paused');
+      if (this.victoryEl) this.victoryEl.classList.toggle('hidden', this.state !== 'victory');
       this.gameoverEl.classList.toggle('hidden', this.state !== 'gameover');
     }
 
@@ -705,6 +737,10 @@
       }
       if (newlyCollected) {
         this.syncHUD();
+        // Trigger Victory when all ores are correctly separated into their collector rings
+        if (this.state === 'playing' && this.slots.every((s) => s.collected)) {
+          this.winLevel();
+        }
       }
 
       if (this.state === 'playing') {

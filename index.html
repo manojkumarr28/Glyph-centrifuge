@@ -139,11 +139,44 @@
       </div>
     </div>
 
-    <!-- Game Over Overlay -->
+    <!-- Victory Overlay -->
+    <div id="overlay-victory" class="overlay hidden">
+      <div class="panel panel-compact">
+        <div class="eyebrow">SUCCESS — ALL ORES SEPARATED</div>
+        <h2>Victory!</h2>
+        <p id="victory-message" class="subtitle" style="margin-bottom: 16px;">
+          Every ore reached its collector ring and the obelisk ring is complete.
+        </p>
+        <div class="stats-grid">
+          <div>
+            <span class="hud-label">SCORE</span>
+            <strong id="victory-score">0</strong>
+          </div>
+          <div>
+            <span class="hud-label">TIME</span>
+            <strong id="victory-time">00:00</strong>
+          </div>
+          <div>
+            <span class="hud-label">SEPARATED</span>
+            <strong id="victory-separated">0/0</strong>
+          </div>
+        </div>
+        <div class="actions">
+          <button id="btn-next-level" class="primary-btn" type="button">Next Level</button>
+          <button id="btn-victory-restart" class="secondary-btn" type="button">Replay</button>
+          <button id="btn-victory-menu" class="secondary-btn" type="button">Main Menu</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Failure / Game Over Overlay -->
     <div id="overlay-gameover" class="overlay hidden">
       <div class="panel panel-compact">
-        <div class="eyebrow">CENTRIFUGE HALTED</div>
-        <h2>Final Etching</h2>
+        <div class="eyebrow" style="color: #ff6b6b;">FAILURE — RULES VIOLATED</div>
+        <h2>Centrifuge Halted</h2>
+        <p id="failure-reason" class="subtitle" style="margin-bottom: 16px;">
+          Integrity depleted due to missed or unstable etches.
+        </p>
         <div class="stats-grid">
           <div>
             <span class="hud-label">SCORE</span>
@@ -159,7 +192,7 @@
           </div>
         </div>
         <div class="actions">
-          <button id="btn-restart" class="primary-btn" type="button">Restart</button>
+          <button id="btn-restart" class="primary-btn" type="button">Retry</button>
           <button id="btn-gameover-menu" class="secondary-btn" type="button">Main Menu</button>
         </div>
       </div>
