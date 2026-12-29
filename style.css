@@ -111,6 +111,12 @@ body {
   transform: scale(0.8);
 }
 
+.rotate-controls {
+  display: flex;
+  gap: 6px;
+  pointer-events: auto;
+}
+
 .icon-btn {
   pointer-events: auto;
   width: 36px;
@@ -120,10 +126,16 @@ body {
   background: rgba(13, 17, 25, 0.72);
   color: var(--text-main);
   font-weight: 700;
-  font-size: 12px;
+  font-size: 14px;
   letter-spacing: 0.08em;
   cursor: pointer;
   transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.icon-btn.active {
+  border-color: var(--cyan);
+  background: rgba(92, 225, 230, 0.22);
+  color: var(--cyan);
 }
 
 .icon-btn:hover {

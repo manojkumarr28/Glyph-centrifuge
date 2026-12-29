@@ -84,6 +84,8 @@
       this.angle = 0;
       this.angularVelocity = 0.85; // rad/s
       this.spinDir = 1;
+      this.manualDir = 0; // -1 anticlockwise, +1 clockwise, 0 auto
+      this.keysHeld = { ccw: false, cw: false };
       this.targetSlotCount = 12;
       this.slots = [];
       this.stylusAngle = -Math.PI / 2; // Top position
@@ -179,7 +181,15 @@
       window.addEventListener('resize', () => this.resize());
 
       window.addEventListener('keydown', (e) => {
-        if (e.code === 'Space' || e.code === 'Enter') {
+        if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
+          this.keysHeld.ccw = true;
+          this.spinDir = -1;
+          this.updateRotationButtons();
+        } else if (e.code === 'ArrowRight' || e.code === 'KeyD') {
+          this.keysHeld.cw = true;
+          this.spinDir = 1;
+          this.updateRotationButtons();
+        } else if (e.code === 'Space' || e.code === 'Enter') {
           if (this.state === 'playing') {
             e.preventDefault();
             this.triggerEtch();
@@ -192,6 +202,31 @@
           else if (this.state === 'paused') this.resumeGame();
         }
       });
+
+      window.addEventListener('keyup', (e) => {
+        if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
+          this.keysHeld.ccw = false;
+          this.updateRotationButtons();
+        } else if (e.code === 'ArrowRight' || e.code === 'KeyD') {
+          this.keysHeld.cw = false;
+          this.updateRotationButtons();
+        }
+      });
+
+      this.canvas.addEventListener(
+        'wheel',
+        (e) => {
+          if (this.state !== 'playing') return;
+          e.preventDefault();
+          const dir = e.deltaY >= 0 ? 1 : -1;
+          this.spinDir = dir;
+          this.angle = (this.angle + dir * 0.14) % TAU;
+        },
+        { passive: false }
+      );
+
+      this.bindHoldButton('btn-rot-ccw', 'ccw', -1);
+      this.bindHoldButton('btn-rot-cw', 'cw', 1);
 
       this.canvas.addEventListener('pointerdown', (e) => {
         if (this.state === 'playing' && e.button === 0) {
@@ -225,6 +260,32 @@
           this.selectLevel(idx);
         });
       });
+    }
+
+    bindHoldButton(id, key, dir) {
+      const btn = document.getElementById(id);
+      if (!btn) return;
+      const start = (e) => {
+        e.preventDefault();
+        this.keysHeld[key] = true;
+        this.spinDir = dir;
+        this.updateRotationButtons();
+      };
+      const stop = () => {
+        this.keysHeld[key] = false;
+        this.updateRotationButtons();
+      };
+      btn.addEventListener('pointerdown', start);
+      window.addEventListener('pointerup', stop);
+      btn.addEventListener('pointercancel', stop);
+      btn.addEventListener('pointerleave', stop);
+    }
+
+    updateRotationButtons() {
+      const ccwBtn = document.getElementById('btn-rot-ccw');
+      const cwBtn = document.getElementById('btn-rot-cw');
+      if (ccwBtn) ccwBtn.classList.toggle('active', this.keysHeld.ccw);
+      if (cwBtn) cwBtn.classList.toggle('active', this.keysHeld.cw);
     }
 
     resize() {
@@ -449,7 +510,16 @@
       if (this.state === 'paused') return;
 
       // Menu idles slowly for a living background
-      const spinSpeed = this.state === 'playing' ? this.angularVelocity : 0.25;
+      let spinSpeed = this.state === 'playing' ? this.angularVelocity : 0.25;
+      if (this.state === 'playing') {
+        if (this.keysHeld.ccw && !this.keysHeld.cw) {
+          this.spinDir = -1;
+          spinSpeed = Math.max(this.angularVelocity, 1.45);
+        } else if (this.keysHeld.cw && !this.keysHeld.ccw) {
+          this.spinDir = 1;
+          spinSpeed = Math.max(this.angularVelocity, 1.45);
+        }
+      }
       this.angle = (this.angle + spinSpeed * this.spinDir * dt) % TAU;
 
       if (this.pulseTimer > 0) this.pulseTimer = Math.max(0, this.pulseTimer - dt);
