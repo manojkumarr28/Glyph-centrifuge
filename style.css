@@ -258,6 +258,79 @@ kbd {
   font-size: 11px;
 }
 
+.menu-buttons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.menu-buttons #btn-start {
+  grid-column: span 2;
+}
+
+.level-badge {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.level-badge span {
+  color: var(--cyan);
+  font-weight: 600;
+}
+
+.instructions-list {
+  text-align: left;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text-muted);
+  margin: 0 0 22px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.instructions-list strong {
+  color: var(--gold);
+}
+
+.level-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 22px;
+}
+
+.level-card {
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--panel-border);
+  background: rgba(0, 0, 0, 0.25);
+  color: var(--text-main);
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.level-card span {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.level-card:hover {
+  border-color: var(--gold);
+}
+
+.level-card.selected {
+  border-color: var(--cyan);
+  background: rgba(92, 225, 230, 0.12);
+}
+
 .stats-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);

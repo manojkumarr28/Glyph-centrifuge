@@ -21,8 +21,11 @@
       this.rpmEl = document.getElementById('hud-rpm');
       this.integrityEl = document.getElementById('hud-integrity');
       this.menuEl = document.getElementById('overlay-menu');
+      this.instructionsEl = document.getElementById('overlay-instructions');
+      this.levelsEl = document.getElementById('overlay-levels');
       this.pauseEl = document.getElementById('overlay-pause');
       this.gameoverEl = document.getElementById('overlay-gameover');
+      this.selectedLevelLabel = document.getElementById('selected-level-label');
       this.finalScoreEl = document.getElementById('final-score');
       this.finalBestEl = document.getElementById('final-best');
       this.finalRunesEl = document.getElementById('final-runes');
@@ -35,8 +38,16 @@
       this.centerY = this.height / 2;
       this.baseRadius = 180;
 
+      // Level definitions
+      this.levels = [
+        { name: 'I — Sandstone Dawn', slots: 10, baseSpeed: 0.78 },
+        { name: 'II — Solar Court', slots: 12, baseSpeed: 0.98 },
+        { name: 'III — Obsidian Vortex', slots: 16, baseSpeed: 1.24 }
+      ];
+      this.selectedLevelIndex = 0;
+
       // Game state
-      this.state = 'menu'; // 'menu' | 'playing' | 'paused' | 'gameover'
+      this.state = 'menu'; // 'menu' | 'instructions' | 'levels' | 'playing' | 'paused' | 'gameover'
       this.score = 0;
       this.bestScore = this.loadBestScore();
       this.streak = 0;
@@ -157,10 +168,31 @@
       });
 
       document.getElementById('btn-start').addEventListener('click', () => this.startGame());
+      document.getElementById('btn-instructions').addEventListener('click', () => {
+        this.state = 'instructions';
+        this.updateOverlays();
+      });
+      document.getElementById('btn-instructions-back').addEventListener('click', () => this.goToMenu());
+      document.getElementById('btn-levels').addEventListener('click', () => {
+        this.state = 'levels';
+        this.updateOverlays();
+      });
+      document.getElementById('btn-levels-back').addEventListener('click', () => this.goToMenu());
+      document.getElementById('btn-levels-play').addEventListener('click', () => this.startGame());
+      document.getElementById('btn-menu-restart').addEventListener('click', () => this.startGame());
       document.getElementById('btn-pause').addEventListener('click', () => this.pauseGame());
       document.getElementById('btn-resume').addEventListener('click', () => this.resumeGame());
       document.getElementById('btn-restart-pause').addEventListener('click', () => this.startGame());
+      document.getElementById('btn-pause-menu').addEventListener('click', () => this.goToMenu());
       document.getElementById('btn-restart').addEventListener('click', () => this.startGame());
+      document.getElementById('btn-gameover-menu').addEventListener('click', () => this.goToMenu());
+
+      document.querySelectorAll('.level-card').forEach((card) => {
+        card.addEventListener('click', () => {
+          const idx = Number(card.dataset.level) || 0;
+          this.selectLevel(idx);
+        });
+      });
     }
 
     resize() {
@@ -179,15 +211,33 @@
       this.baseRadius = Math.max(96, Math.min(this.width, this.height) * 0.31);
     }
 
+    selectLevel(index) {
+      this.selectedLevelIndex = Math.max(0, Math.min(this.levels.length - 1, index));
+      const lvl = this.levels[this.selectedLevelIndex];
+      this.targetSlotCount = lvl.slots;
+      this.selectedLevelLabel.textContent = lvl.name;
+      document.querySelectorAll('.level-card').forEach((card) => {
+        card.classList.toggle('selected', Number(card.dataset.level) === this.selectedLevelIndex);
+      });
+      this.buildSlots();
+    }
+
+    goToMenu() {
+      this.state = 'menu';
+      this.updateOverlays();
+    }
+
     startGame() {
+      const lvl = this.levels[this.selectedLevelIndex];
       this.state = 'playing';
       this.score = 0;
       this.streak = 0;
       this.runesEtched = 0;
       this.integrity = this.maxIntegrity;
+      this.targetSlotCount = lvl.slots;
       this.angle = 0;
       this.spinDir = 1;
-      this.angularVelocity = 0.95;
+      this.angularVelocity = lvl.baseSpeed;
       this.particles = [];
       this.floatingTexts = [];
       this.pulseTimer = 0;
@@ -224,8 +274,11 @@
     }
 
     updateOverlays() {
-      this.hudEl.classList.toggle('hidden', this.state === 'menu');
+      const showHud = this.state === 'playing' || this.state === 'paused';
+      this.hudEl.classList.toggle('hidden', !showHud);
       this.menuEl.classList.toggle('hidden', this.state !== 'menu');
+      this.instructionsEl.classList.toggle('hidden', this.state !== 'instructions');
+      this.levelsEl.classList.toggle('hidden', this.state !== 'levels');
       this.pauseEl.classList.toggle('hidden', this.state !== 'paused');
       this.gameoverEl.classList.toggle('hidden', this.state !== 'gameover');
     }
