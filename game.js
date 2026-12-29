@@ -33,6 +33,26 @@
       charge: '-1/+2',
       chargePolarity: -1,
       mixed: true
+    },
+    {
+      id: 'obsidian_gold',
+      name: 'Obsidian-Gold',
+      color: '#7e57c2',
+      secondaryColor: '#f4b942',
+      density: 1.55,
+      charge: '+2/-1',
+      chargePolarity: 1,
+      mixed: true
+    },
+    {
+      id: 'amber_cobalt',
+      name: 'Amber-Cobalt',
+      color: '#ff9800',
+      secondaryColor: '#29b6f6',
+      density: 0.9,
+      charge: '-2/+1',
+      chargePolarity: -1,
+      mixed: true
     }
   ];
 
@@ -70,9 +90,9 @@
 
       // Level definitions
       this.levels = [
-        { name: 'I — Sandstone Dawn', slots: 8, baseSpeed: 0.72, windEnabled: false, simpleMixed: true },
-        { name: 'II — Solar Court', slots: 12, baseSpeed: 0.98, windEnabled: true, simpleMixed: false },
-        { name: 'III — Obsidian Vortex', slots: 16, baseSpeed: 1.24, windEnabled: true, simpleMixed: false }
+        { name: 'I — Sandstone Dawn', slots: 8, baseSpeed: 0.72, windEnabled: false, windStrength: 0, simpleMixed: true, quadDrums: false },
+        { name: 'II — Solar Court', slots: 12, baseSpeed: 0.98, windEnabled: true, windStrength: 0.48, simpleMixed: false, quadDrums: false },
+        { name: 'III — Obsidian Vortex', slots: 16, baseSpeed: 1.24, windEnabled: true, windStrength: 0.78, simpleMixed: false, quadDrums: true }
       ];
       this.selectedLevelIndex = 0;
 
@@ -566,8 +586,9 @@
       const lvl = this.levels[this.selectedLevelIndex];
       const windEnabled = lvl ? lvl.windEnabled : false;
       const nowSec = performance.now() * 0.001;
+      const windStrength = lvl && lvl.windStrength ? lvl.windStrength : 0.48;
       this.windForce = this.state === 'playing' && windEnabled
-        ? Math.sin(nowSec * 0.65) * 0.48
+        ? Math.sin(nowSec * 0.65) * windStrength
         : 0;
 
       let spinSpeed = this.state === 'playing' ? this.angularVelocity : 0.25;
@@ -1233,28 +1254,38 @@
       ctx.translate(cx, cy);
       ctx.rotate(this.angle);
 
-      // Connecting twin truss rails linking central mechanism to both density drums
+      // Connecting twin truss rails linking central mechanism to density drums
+      const lvl = this.levels[this.selectedLevelIndex];
+      const isQuad = lvl && lvl.quadDrums;
+      const railAxes = isQuad ? [0, Math.PI / 2] : [0];
       const railHalfGap = 9;
-      ctx.strokeStyle = '#c89b52';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(-armLen, -railHalfGap);
-      ctx.lineTo(armLen, -railHalfGap);
-      ctx.moveTo(-armLen, railHalfGap);
-      ctx.lineTo(armLen, railHalfGap);
-      ctx.stroke();
 
-      // Inner dark iron backing behind rails
-      ctx.strokeStyle = 'rgba(20, 14, 10, 0.7)';
-      ctx.lineWidth = 2;
-      const rungs = 6;
-      for (let i = -rungs; i <= rungs; i++) {
-        const rx = (i / rungs) * (armLen - drumRadius * 0.6);
-        if (Math.abs(rx) < this.baseRadius * 0.24) continue;
+      for (const axis of railAxes) {
+        ctx.save();
+        ctx.rotate(axis);
+
+        ctx.strokeStyle = '#c89b52';
+        ctx.lineWidth = 3;
         ctx.beginPath();
-        ctx.moveTo(rx, -railHalfGap);
-        ctx.lineTo(rx, railHalfGap);
+        ctx.moveTo(-armLen, -railHalfGap);
+        ctx.lineTo(armLen, -railHalfGap);
+        ctx.moveTo(-armLen, railHalfGap);
+        ctx.lineTo(armLen, railHalfGap);
         ctx.stroke();
+
+        // Inner dark iron backing behind rails
+        ctx.strokeStyle = 'rgba(20, 14, 10, 0.7)';
+        ctx.lineWidth = 2;
+        const rungs = 6;
+        for (let i = -rungs; i <= rungs; i++) {
+          const rx = (i / rungs) * (armLen - drumRadius * 0.6);
+          if (Math.abs(rx) < this.baseRadius * 0.24) continue;
+          ctx.beginPath();
+          ctx.moveTo(rx, -railHalfGap);
+          ctx.lineTo(rx, railHalfGap);
+          ctx.stroke();
+        }
+        ctx.restore();
       }
 
       // Two opposing density drums (Node A & Node B)
